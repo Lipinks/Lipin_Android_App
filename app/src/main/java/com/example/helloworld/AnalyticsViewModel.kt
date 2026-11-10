@@ -41,7 +41,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         month = newMonth
     }
 
-    /** Fetches the latest data. Called each time the Analytics tab opens, so new entries show up. */
+    /** Fetches the latest data. Called each time you land on the Analytics tab, so new entries show up. */
     fun reload() {
         if (job?.isActive == true) return
         refreshing = true

@@ -38,7 +38,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,13 +66,9 @@ private val LAST_HAPPY_DATE = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.E
 
 /** Month-by-month charts and summaries, read from the DR 2026 tab. Never changes the sheet. */
 @Composable
-fun AnalyticsScreen(viewModel: AnalyticsViewModel, bottomBar: @Composable () -> Unit) {
-    // Fetch fresh data each time the tab opens, so today's entries are included.
-    LaunchedEffect(Unit) { viewModel.reload() }
-
+fun AnalyticsScreen(viewModel: AnalyticsViewModel) {
     Scaffold(
         topBar = { AnalyticsHeader(refreshing = viewModel.refreshing, onRefresh = viewModel::reload) },
-        bottomBar = bottomBar,
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(

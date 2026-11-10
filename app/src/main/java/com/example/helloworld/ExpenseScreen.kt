@@ -73,8 +73,7 @@ private val FORM_DATE = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.EN
 
 /** The Expenses tab: your entries (add and edit) and their analytics. */
 @Composable
-fun ExpensesScreen(viewModel: ExpenseViewModel, bottomBar: @Composable () -> Unit) {
-    LaunchedEffect(Unit) { viewModel.reload() }
+fun ExpensesScreen(viewModel: ExpenseViewModel) {
     // One snackbar for both the list and the form, so "Added ✓" isn't lost when the form closes.
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
@@ -105,7 +104,6 @@ fun ExpensesScreen(viewModel: ExpenseViewModel, bottomBar: @Composable () -> Uni
                 onRefresh = viewModel::reload,
             )
         },
-        bottomBar = bottomBar,
         floatingActionButton = {
             if (data != null && viewModel.view == ExpenseView.ENTRIES) {
                 ExtendedFloatingActionButton(

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +26,8 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,6 +88,8 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)
 private val LONG_DATE = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
@@ -125,53 +132,80 @@ fun RoutineApp(viewModel: RoutineViewModel = viewModel()) {
     }
 }
 
-private enum class AppTab { DAILY_ENTRY, ANALYTICS, EXPENSES, TASKS }
+private enum class AppTab(val emoji: String, val label: String) {
+    DAILY_ENTRY("✏️", "Daily entry"),
+    ANALYTICS("📊", "Analytics"),
+    EXPENSES("💸", "Expenses"),
+    TASKS("🗂️", "Tasks"),
+}
 
-/** The two tabs, switched with the bar at the bottom. */
+/** The four tabs, side by side: swipe between them or tap the bar at the bottom. */
 @Composable
 private fun SignedInApp(dayViewModel: RoutineViewModel) {
-    var tab by rememberSaveable { mutableStateOf(AppTab.DAILY_ENTRY) }
-    val bottomBar: @Composable () -> Unit = {
-        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-            NavigationBarItem(
-                selected = tab == AppTab.DAILY_ENTRY,
-                onClick = { tab = AppTab.DAILY_ENTRY },
-                icon = { Text("✏️", fontSize = 20.sp) },
-                label = { Text("Daily entry") },
-            )
-            NavigationBarItem(
-                selected = tab == AppTab.ANALYTICS,
-                onClick = { tab = AppTab.ANALYTICS },
-                icon = { Text("📊", fontSize = 20.sp) },
-                label = { Text("Analytics") },
-            )
-            NavigationBarItem(
-                selected = tab == AppTab.EXPENSES,
-                onClick = { tab = AppTab.EXPENSES },
-                icon = { Text("💸", fontSize = 20.sp) },
-                label = { Text("Expenses") },
-            )
-            NavigationBarItem(
-                selected = tab == AppTab.TASKS,
-                onClick = { tab = AppTab.TASKS },
-                icon = { Text("🗂️", fontSize = 20.sp) },
-                label = { Text("Tasks") },
-            )
+    val analyticsViewModel = viewModel<AnalyticsViewModel>()
+    val expenseViewModel = viewModel<ExpenseViewModel>()
+    val taskViewModel = viewModel<TaskViewModel>()
+    val pager = rememberPagerState { AppTab.entries.size }
+    val scope = rememberCoroutineScope()
+    val currentTab = AppTab.entries[pager.currentPage]
+
+    // The expense form covers the whole screen: no tab bar and no swiping while it's open.
+    val editingExpense = expenseViewModel.draft != null && expenseViewModel.state is ExpenseState.Ready
+
+    fun showTab(tab: AppTab) {
+        scope.launch {
+            // The tab next door slides in; farther ones switch straight away, without loading the tabs in between.
+            if (abs(tab.ordinal - pager.currentPage) == 1) pager.animateScrollToPage(tab.ordinal)
+            else pager.scrollToPage(tab.ordinal)
         }
     }
-    when (tab) {
-        AppTab.DAILY_ENTRY -> DayScreen(dayViewModel, bottomBar)
-        AppTab.ANALYTICS -> {
-            BackHandler { tab = AppTab.DAILY_ENTRY }
-            AnalyticsScreen(viewModel = viewModel<AnalyticsViewModel>(), bottomBar = bottomBar)
+
+    // Each tab fetches fresh data when you land on it, not while it slides past.
+    LaunchedEffect(pager.settledPage) {
+        when (AppTab.entries[pager.settledPage]) {
+            AppTab.DAILY_ENTRY -> Unit
+            AppTab.ANALYTICS -> analyticsViewModel.reload()
+            AppTab.EXPENSES -> expenseViewModel.reload()
+            AppTab.TASKS -> taskViewModel.reload()
         }
-        AppTab.EXPENSES -> {
-            BackHandler { tab = AppTab.DAILY_ENTRY }
-            ExpensesScreen(viewModel = viewModel<ExpenseViewModel>(), bottomBar = bottomBar)
-        }
-        AppTab.TASKS -> {
-            BackHandler { tab = AppTab.DAILY_ENTRY }
-            TasksScreen(viewModel = viewModel<TaskViewModel>(), bottomBar = bottomBar)
+    }
+
+    // Back from another tab goes to Daily entry.
+    BackHandler(enabled = currentTab != AppTab.DAILY_ENTRY) { showTab(AppTab.DAILY_ENTRY) }
+
+    Scaffold(
+        bottomBar = {
+            if (!editingExpense) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    AppTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentTab == tab,
+                            onClick = { showTab(tab) },
+                            icon = { Text(tab.emoji, fontSize = 20.sp) },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+            }
+        },
+        // Each tab draws its own coloured header under the status bar.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        HorizontalPager(
+            state = pager,
+            userScrollEnabled = !editingExpense,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding),
+        ) { page ->
+            when (AppTab.entries[page]) {
+                AppTab.DAILY_ENTRY -> DayScreen(dayViewModel)
+                AppTab.ANALYTICS -> AnalyticsScreen(analyticsViewModel)
+                AppTab.EXPENSES -> ExpensesScreen(expenseViewModel)
+                AppTab.TASKS -> TasksScreen(taskViewModel)
+            }
         }
     }
 }
@@ -238,7 +272,7 @@ fun WelcomeScreen(message: String?, onSignIn: () -> Unit) {
 }
 
 @Composable
-private fun DayScreen(viewModel: RoutineViewModel, bottomBar: @Composable () -> Unit) {
+private fun DayScreen(viewModel: RoutineViewModel) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -298,7 +332,6 @@ private fun DayScreen(viewModel: RoutineViewModel, bottomBar: @Composable () -> 
                 )
             }
         },
-        bottomBar = bottomBar,
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->

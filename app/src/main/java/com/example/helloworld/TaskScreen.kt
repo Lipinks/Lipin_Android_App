@@ -71,8 +71,7 @@ private val CHIP_TEXT = Color(0xFF1F2937)
 
 /** The Tasks tab: what you did at the office each day, and which task it belonged to. */
 @Composable
-fun TasksScreen(viewModel: TaskViewModel, bottomBar: @Composable () -> Unit) {
-    LaunchedEffect(Unit) { viewModel.reload() }
+fun TasksScreen(viewModel: TaskViewModel) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -96,7 +95,6 @@ fun TasksScreen(viewModel: TaskViewModel, bottomBar: @Composable () -> Unit) {
                 onRefresh = { guarded(viewModel::reload) },
             )
         },
-        bottomBar = bottomBar,
         floatingActionButton = {
             if (viewModel.canSave || viewModel.saving) {
                 ExtendedFloatingActionButton(
