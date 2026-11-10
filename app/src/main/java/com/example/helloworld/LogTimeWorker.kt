@@ -21,8 +21,9 @@ import java.time.LocalTime
 /**
  * Saves a widget tap to the sheet in the background. It reads the day's row first: if that time
  * is already filled it leaves it alone, otherwise it writes just that one cell. Either way the
- * widget then shows the sheet's real times. Without internet it waits, and saves the time you
- * tapped (not the time it finally runs) once you're back online.
+ * widget then shows the sheet's real times and the year's "Days without 😃" bar. Without
+ * internet it waits, and saves the time you tapped (not the time it finally runs) once you're
+ * back online.
  */
 class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -33,6 +34,9 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val time = inputData.getString(KEY_TIME)?.let(LocalTime::parse)
         val context = applicationContext
         val failed = if (field == null) "Couldn't refresh" else "Not saved"
+
+        // The app asks for a refresh when 😃 changes; skip it if there's no widget to update.
+        if (field == null && !WidgetState.hasWidgets(context)) return Result.success()
 
         try {
             val token = GoogleAuth(context).accessToken()
@@ -57,7 +61,8 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     message = alreadyMessage(field, existing)
                 }
             }
-            WidgetState.finish(context, date, field, WidgetState.FIELDS.associateWith { entry.time(it) }, message)
+            val streak = loadStreak(repository, date)
+            WidgetState.finish(context, date, field, WidgetState.FIELDS.associateWith { entry.time(it) }, message, streak)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -67,6 +72,18 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             )
         }
         return Result.success()
+    }
+
+    /**
+     * Reads the year's 😃 column for the "Days without 😃" bar. The time is already saved by now,
+     * so a failure here only keeps the bar as it was.
+     */
+    private suspend fun loadStreak(repository: RoutineRepository, date: LocalDate): NonHappyStreak? = try {
+        NonHappyStreak.of(repository.loadHappyDates(), date)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /** Only used on Android 11 and older, which show a brief notification while saving. */

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -31,11 +32,28 @@ object WidgetState {
     fun timeKey(field: RoutineField) = stringPreferencesKey("time_${field.name}")
     fun savingKey(field: RoutineField) = booleanPreferencesKey("saving_${field.name}")
 
+    // The "Days without 😃" bar, and the day it was worked out for. Kept across days.
+    private val STREAK_DATE = stringPreferencesKey("streak_date")
+    private val STREAK_CURRENT = intPreferencesKey("streak_current")
+    private val STREAK_LONGEST = intPreferencesKey("streak_longest")
+
     private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
     fun format(time: LocalTime): String = time.format(TIME)
 
     /** True if [prefs] belong to [date]; otherwise the stored times are from another day. */
     fun isFor(prefs: Preferences, date: LocalDate): Boolean = prefs[DATE] == date.toString()
+
+    /** The bar for [today], or null if it hasn't been loaded yet. */
+    fun streak(prefs: Preferences, today: LocalDate): NonHappyStreak? {
+        val date = prefs[STREAK_DATE]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+        val current = prefs[STREAK_CURRENT] ?: return null
+        val longest = prefs[STREAK_LONGEST] ?: return null
+        return NonHappyStreak(current, longest).on(date, today)
+    }
+
+    /** True if a Lipin widget is on the home screen. */
+    suspend fun hasWidgets(context: Context): Boolean =
+        GlanceAppWidgetManager(context).getGlanceIds(LipinWidget::class.java).isNotEmpty()
 
     /** A button was tapped: show "Saving…" on it. */
     suspend fun markSaving(context: Context, date: LocalDate, field: RoutineField) = edit(context) { prefs ->
@@ -53,7 +71,8 @@ object WidgetState {
 
     /**
      * The background work finished, for a tap on [field] or a refresh (when [field] is null): show
-     * the sheet's times (when known) and an optional message.
+     * the sheet's times (when known), the "Days without 😃" bar (when it was read) and an
+     * optional message.
      */
     suspend fun finish(
         context: Context,
@@ -61,11 +80,18 @@ object WidgetState {
         field: RoutineField?,
         times: Map<RoutineField, LocalTime?>?,
         message: String?,
+        streak: NonHappyStreak? = null,
     ) = edit(context) { prefs ->
         moveTo(prefs, date)
         if (field != null) prefs[savingKey(field)] = false else prefs[REFRESHING] = false
         times?.let { put(prefs, it) }
+        streak?.let { putStreak(prefs, date, it) }
         if (message != null) prefs[MESSAGE] = message else prefs.remove(MESSAGE)
+    }
+
+    /** Analytics loaded the year: show its "Days without 😃" numbers on the widget too. */
+    suspend fun showStreak(context: Context, date: LocalDate, streak: NonHappyStreak) = edit(context) { prefs ->
+        putStreak(prefs, date, streak)
     }
 
     /** The app loaded or saved today's row: show the same times on the widget. */
@@ -91,6 +117,12 @@ object WidgetState {
             val time = times[field]
             if (time != null) prefs[timeKey(field)] = format(time) else prefs.remove(timeKey(field))
         }
+    }
+
+    private fun putStreak(prefs: MutablePreferences, date: LocalDate, streak: NonHappyStreak) {
+        prefs[STREAK_DATE] = date.toString()
+        prefs[STREAK_CURRENT] = streak.current
+        prefs[STREAK_LONGEST] = streak.longest
     }
 
     /** Applies [change] to every Lipin widget on the home screen and redraws them. */

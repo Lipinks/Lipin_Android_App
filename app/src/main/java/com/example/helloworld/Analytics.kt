@@ -32,6 +32,55 @@ data class DayRun(val start: LocalDate, val end: LocalDate) {
     val days: Int get() = (ChronoUnit.DAYS.between(start, end) + 1).toInt()
 }
 
+/**
+ * The widget's "Days without 😃" bar. [current] is today's run of days without 😃, counting
+ * today until it's ticked (the same number as "days since last 😃" in Analytics). [longest] is the
+ * longest 2026 run that ended before the current one started, so the current run can beat it.
+ */
+data class NonHappyStreak(val current: Int, val longest: Int) {
+    /** The current run is longer than every earlier run this year. */
+    val isRecord: Boolean get() = current > longest
+
+    /** The current run is exactly as long as the longest earlier run. */
+    val isTie: Boolean get() = current > 0 && current == longest
+
+    /** How full the bar is, from 0 to 1. */
+    val progress: Float get() = when {
+        isRecord -> 1f
+        longest == 0 -> 0f
+        else -> current.toFloat() / longest
+    }
+
+    /**
+     * This run as it would be on [day], if it was worked out on [computedFor]: each day in
+     * between adds one, since no 😃 can be ticked there without the app refreshing the widget.
+     */
+    fun on(computedFor: LocalDate, day: LocalDate): NonHappyStreak {
+        val days = ChronoUnit.DAYS.between(computedFor, minOf(day, SheetConfig.LAST_DAY))
+        return if (days > 0) copy(current = current + days.toInt()) else this
+    }
+
+    companion object {
+        /** Works the runs out from the 2026 days whose 😃 is ticked, up to [today]. */
+        fun of(happyDates: Set<LocalDate>, today: LocalDate): NonHappyStreak {
+            val end = minOf(today, SheetConfig.LAST_DAY)
+            var run = 0
+            var longest = 0
+            var day = SheetConfig.FIRST_DAY
+            while (!day.isAfter(end)) {
+                if (day in happyDates) {
+                    longest = maxOf(longest, run)
+                    run = 0
+                } else {
+                    run++
+                }
+                day = day.plusDays(1)
+            }
+            return NonHappyStreak(current = run, longest = longest)
+        }
+    }
+}
+
 /** One point on a time chart. [minutes] is minutes after midnight (bedtimes can go past 1440). */
 data class ChartPoint(val date: LocalDate, val minutes: Int)
 

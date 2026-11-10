@@ -203,8 +203,10 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
                 updateWidget(forDate, toSave)
                 val count = changes.size
                 messageChannel.send("Saved $count change${if (count == 1) "" else "s"} to your sheet ✓")
-                // Ticking or unticking 😃 Happy day adds or removes its event in Hollywood movie day.
+                // Ticking or unticking 😃 Happy day adds or removes its event in Hollywood movie day,
+                // and changes the widget's "Days without 😃" bar.
                 if (RoutineField.HAPPY in changes) {
+                    refreshWidgetStreak()
                     syncCalendar(forDate, toSave.isChecked(RoutineField.HAPPY))
                 }
             } catch (e: CancellationException) {
@@ -279,6 +281,17 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
             WidgetState.showDay(getApplication(), forDate, WidgetState.FIELDS.associateWith { shown.time(it) })
         } catch (e: CancellationException) {
             throw e
+        } catch (e: Exception) {
+            // The widget is optional; a failure here must never affect saving.
+        }
+    }
+
+    /** Asks the widget to re-read the year's 😃 column, in the background. */
+    private fun refreshWidgetStreak() {
+        val today = SheetConfig.logicalDate()
+        if (!SheetConfig.isInRange(today)) return
+        try {
+            LogTimeWorker.enqueueRefresh(getApplication(), today)
         } catch (e: Exception) {
             // The widget is optional; a failure here must never affect saving.
         }

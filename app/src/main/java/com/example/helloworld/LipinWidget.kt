@@ -14,6 +14,7 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
@@ -50,8 +51,8 @@ class LipinWidgetReceiver : GlanceAppWidgetReceiver() {
 
 /**
  * "Lipin · Today": eight buttons (wake up, office in, lunch and snacks from/to, office out,
- * sleep) that save the current time to today's DR 2026 row without opening the app. Tapping the
- * top line opens the app.
+ * sleep) that save the current time to today's DR 2026 row without opening the app, and a
+ * "Days without 😃" bar under them. Tapping the top line opens the app.
  */
 class LipinWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
@@ -73,6 +74,9 @@ private val TEXT = ColorProvider(day = Color(0xFF111827), night = Color(0xFFE5E7
 private val MUTED = ColorProvider(day = Color(0xFF4B5563), night = Color(0xFF9CA3AF))
 private val EMPTY_BUTTON = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF1F2937))
 private val FILLED_BUTTON = ColorProvider(day = Color(0xFFCCF3EC), night = Color(0xFF134E4A))
+private val BAR_TRACK = ColorProvider(day = Color(0xFFE5E7EB), night = Color(0xFF374151))
+private val BAR_FILL = ColorProvider(day = Color(0xFFF97316), night = Color(0xFFFB923C))
+private val BAR_RECORD = ColorProvider(day = Color(0xFFEAB308), night = Color(0xFFFACC15))
 
 private fun emojiFor(field: RoutineField) = when (field) {
     RoutineField.WAKE_UP -> "⏰"
@@ -124,17 +128,20 @@ private fun WidgetContent(prefs: Preferences) {
             }
         }
         Spacer(GlanceModifier.height(6.dp))
-        WidgetState.FIELDS.chunked(2).forEachIndexed { index, pair ->
-            if (index > 0) Spacer(GlanceModifier.height(6.dp))
-            Row(modifier = GlanceModifier.fillMaxWidth()) {
-                pair.forEachIndexed { i, field ->
-                    if (i > 0) Spacer(GlanceModifier.width(8.dp))
-                    TimeButton(
-                        field = field,
-                        time = if (current) prefs[WidgetState.timeKey(field)] else null,
-                        saving = current && prefs[WidgetState.savingKey(field)] == true,
-                        modifier = GlanceModifier.defaultWeight(),
-                    )
+        // Glance draws at most 10 items per column, so the buttons get a column of their own.
+        Column(modifier = GlanceModifier.fillMaxWidth()) {
+            WidgetState.FIELDS.chunked(2).forEachIndexed { index, pair ->
+                if (index > 0) Spacer(GlanceModifier.height(6.dp))
+                Row(modifier = GlanceModifier.fillMaxWidth()) {
+                    pair.forEachIndexed { i, field ->
+                        if (i > 0) Spacer(GlanceModifier.width(8.dp))
+                        TimeButton(
+                            field = field,
+                            time = if (current) prefs[WidgetState.timeKey(field)] else null,
+                            saving = current && prefs[WidgetState.savingKey(field)] == true,
+                            modifier = GlanceModifier.defaultWeight(),
+                        )
+                    }
                 }
             }
         }
@@ -142,6 +149,59 @@ private fun WidgetContent(prefs: Preferences) {
         if (message != null) {
             Spacer(GlanceModifier.height(6.dp))
             Text(message, style = TextStyle(color = MUTED, fontSize = 11.sp), maxLines = 2)
+        }
+        // The bar sits at the bottom, in the space under the buttons.
+        Spacer(GlanceModifier.height(8.dp))
+        Spacer(GlanceModifier.defaultWeight())
+        StreakBar(WidgetState.streak(prefs, today))
+    }
+}
+
+/**
+ * "Days without 😃": the current run against the longest earlier run of 2026, as a bar from
+ * one to the other. 🏆 once the current run is the longest.
+ */
+@Composable
+private fun StreakBar(streak: NonHappyStreak?) {
+    Column(modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Days without 😃", style = TextStyle(color = MUTED, fontSize = 11.sp), maxLines = 1)
+            Spacer(GlanceModifier.defaultWeight())
+            val note = when {
+                streak == null -> "Tap ↻ to load"
+                streak.isRecord -> "🏆 new 2026 record"
+                streak.isTie -> "= 2026 longest"
+                streak.current == 0 -> "😃 today"
+                else -> null
+            }
+            if (note != null) Text(note, style = TextStyle(color = MUTED, fontSize = 11.sp), maxLines = 1)
+        }
+        if (streak != null) {
+            Spacer(GlanceModifier.height(4.dp))
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (streak.isRecord) "🏆 ${streak.current}" else "${streak.current}",
+                    style = TextStyle(color = TEXT, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                )
+                Spacer(GlanceModifier.width(8.dp))
+                LinearProgressIndicator(
+                    progress = streak.progress,
+                    modifier = GlanceModifier.defaultWeight().height(10.dp),
+                    color = if (streak.isRecord) BAR_RECORD else BAR_FILL,
+                    backgroundColor = BAR_TRACK,
+                )
+                // The right end is the longest run; after a record it shows the run that was beaten.
+                val end = when {
+                    !streak.isRecord -> "${streak.longest}"
+                    streak.longest > 0 -> "was ${streak.longest}"
+                    else -> null
+                }
+                if (end != null) {
+                    Spacer(GlanceModifier.width(8.dp))
+                    Text(end, style = TextStyle(color = MUTED, fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                }
+            }
         }
     }
 }

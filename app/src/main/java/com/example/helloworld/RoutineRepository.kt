@@ -124,6 +124,27 @@ class RoutineRepository(private val api: SheetsApi) {
         }
     }
 
+    /** The 2026 dates whose 😃 (column AC, "M") is ticked, for the widget's bar. One small read. */
+    suspend fun loadHappyDates(): Set<LocalDate> {
+        val tab = SheetConfig.TAB_NAME
+        val happy = RoutineField.HAPPY.column
+        val reply = api.batchGetValues(
+            listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A", "${quote(tab)}!$happy:$happy"),
+            "majorDimension" to "COLUMNS",
+            "valueRenderOption" to "UNFORMATTED_VALUE",
+            "dateTimeRenderOption" to "SERIAL_NUMBER",
+        )
+        val ranges = reply.optJSONArray("valueRanges")
+        checkHeaders(tab, ranges?.optJSONObject(0)?.optJSONArray("values"))
+
+        fun column(index: Int): JSONArray? = ranges?.optJSONObject(index)?.optJSONArray("values")?.optJSONArray(0)
+        val dates = column(1) ?: return emptySet()
+        val ticks = column(2)
+        return (0 until dates.length()).mapNotNull { row ->
+            dateOf(dates.opt(row))?.takeIf { SheetConfig.isInRange(it) && isTrueValue(ticks?.opt(row)) }
+        }.toSet()
+    }
+
     /** Returns the 1-based row whose column A holds [date], after checking the tab's headings. */
     private suspend fun findRow(tab: String, date: LocalDate): Int? {
         val reply = api.batchGetValues(

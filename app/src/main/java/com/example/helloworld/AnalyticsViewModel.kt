@@ -51,6 +51,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                 val records = RoutineRepository(SheetsApi(token)).loadYear()
                 state = AnalyticsState.Ready(records)
                 error = null
+                showStreakOnWidget(records)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -59,6 +60,19 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
             } finally {
                 refreshing = false
             }
+        }
+    }
+
+    /** The year is loaded anyway, so the widget's "Days without 😃" bar gets the same numbers. */
+    private suspend fun showStreakOnWidget(records: List<DayRecord>) {
+        val today = SheetConfig.logicalDate()
+        val happyDates = records.filter { it.happy }.map { it.date }.toSet()
+        try {
+            WidgetState.showStreak(getApplication(), today, NonHappyStreak.of(happyDates, today))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The widget is optional; a failure here must never affect Analytics.
         }
     }
 }
