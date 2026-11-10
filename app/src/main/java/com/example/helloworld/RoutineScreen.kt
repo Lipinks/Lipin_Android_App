@@ -1,0 +1,733 @@
+package com.example.helloworld
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val WEEKDAY = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)
+private val LONG_DATE = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
+
+/** The whole app: sign-in first, then the day screen. */
+@Composable
+fun RoutineApp(viewModel: RoutineViewModel = viewModel()) {
+    // Opens Google's account picker / "allow access" screen when the ViewModel asks for it.
+    val consentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onConsentResult(result.resultCode, result.data)
+    }
+    val consentRequest = viewModel.consentRequest
+    LaunchedEffect(consentRequest) {
+        if (consentRequest != null) {
+            consentLauncher.launch(IntentSenderRequest.Builder(consentRequest).build())
+            viewModel.onConsentLaunched()
+        }
+    }
+    // The same for calendar access, asked the first time a happy day goes to the calendar.
+    val calendarLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onCalendarConsentResult(result.resultCode, result.data)
+    }
+    val calendarConsent = viewModel.calendarConsent
+    LaunchedEffect(calendarConsent) {
+        if (calendarConsent != null) {
+            calendarLauncher.launch(IntentSenderRequest.Builder(calendarConsent).build())
+            viewModel.onCalendarConsentLaunched()
+        }
+    }
+    LaunchedEffect(Unit) { viewModel.startOnce() }
+
+    when (val auth = viewModel.auth) {
+        AuthState.Checking -> LoadingScreen()
+        is AuthState.SignedOut -> WelcomeScreen(message = auth.message, onSignIn = viewModel::signIn)
+        AuthState.SignedIn -> SignedInApp(viewModel)
+    }
+}
+
+private enum class AppTab { DAILY_ENTRY, ANALYTICS, EXPENSES, TASKS }
+
+/** The two tabs, switched with the bar at the bottom. */
+@Composable
+private fun SignedInApp(dayViewModel: RoutineViewModel) {
+    var tab by rememberSaveable { mutableStateOf(AppTab.DAILY_ENTRY) }
+    val bottomBar: @Composable () -> Unit = {
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBarItem(
+                selected = tab == AppTab.DAILY_ENTRY,
+                onClick = { tab = AppTab.DAILY_ENTRY },
+                icon = { Text("✏️", fontSize = 20.sp) },
+                label = { Text("Daily entry") },
+            )
+            NavigationBarItem(
+                selected = tab == AppTab.ANALYTICS,
+                onClick = { tab = AppTab.ANALYTICS },
+                icon = { Text("📊", fontSize = 20.sp) },
+                label = { Text("Analytics") },
+            )
+            NavigationBarItem(
+                selected = tab == AppTab.EXPENSES,
+                onClick = { tab = AppTab.EXPENSES },
+                icon = { Text("💸", fontSize = 20.sp) },
+                label = { Text("Expenses") },
+            )
+            NavigationBarItem(
+                selected = tab == AppTab.TASKS,
+                onClick = { tab = AppTab.TASKS },
+                icon = { Text("🗂️", fontSize = 20.sp) },
+                label = { Text("Tasks") },
+            )
+        }
+    }
+    when (tab) {
+        AppTab.DAILY_ENTRY -> DayScreen(dayViewModel, bottomBar)
+        AppTab.ANALYTICS -> {
+            BackHandler { tab = AppTab.DAILY_ENTRY }
+            AnalyticsScreen(viewModel = viewModel<AnalyticsViewModel>(), bottomBar = bottomBar)
+        }
+        AppTab.EXPENSES -> {
+            BackHandler { tab = AppTab.DAILY_ENTRY }
+            ExpensesScreen(viewModel = viewModel<ExpenseViewModel>(), bottomBar = bottomBar)
+        }
+        AppTab.TASKS -> {
+            BackHandler { tab = AppTab.DAILY_ENTRY }
+            TasksScreen(viewModel = viewModel<TaskViewModel>(), bottomBar = bottomBar)
+        }
+    }
+}
+
+@Composable
+private fun LoadingScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.linearGradient(HeaderGradient)),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(color = Color.White)
+    }
+}
+
+@Composable
+fun WelcomeScreen(message: String?, onSignIn: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.linearGradient(HeaderGradient))
+            .systemBarsPadding()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("❤️", fontSize = 72.sp)
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+            Text(
+                text = "Fill in your day as it happens. Everything goes straight into your Google Sheet.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onSignIn,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1F2937)),
+                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+            ) {
+                Text("Sign in with Google", style = MaterialTheme.typography.titleMedium)
+            }
+            if (message != null) {
+                Surface(color = Color.White.copy(alpha = 0.15f), shape = RoundedCornerShape(12.dp)) {
+                    Text(
+                        text = message,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayScreen(viewModel: RoutineViewModel, bottomBar: @Composable () -> Unit) {
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+
+    val date = viewModel.date
+    val day = viewModel.day
+    val changes = viewModel.changedFields
+    val dirty = changes.isNotEmpty()
+    val busy = viewModel.saving || day == DayState.Loading
+
+    // An action (change day, reload, leave) waiting for "Discard unsaved changes?".
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun guarded(action: () -> Unit) {
+        if (dirty) pendingAction = action else action()
+    }
+    val activity = LocalContext.current as? Activity
+    BackHandler(enabled = dirty) { pendingAction = { activity?.finish() } }
+
+    var pickingDate by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            val tracked = DayEntry.progressFields(date)
+            DayHeader(
+                date = date,
+                filled = if (day is DayState.Ready) viewModel.entry.filledCount(tracked) else 0,
+                total = tracked.size,
+                enabled = !busy,
+                onPickDate = { pickingDate = true },
+                onPrevious = { guarded(viewModel::showPreviousDay) },
+                onNext = { guarded(viewModel::showNextDay) },
+                onRefresh = { guarded(viewModel::refresh) },
+            )
+        },
+        floatingActionButton = {
+            if (dirty || viewModel.saving) {
+                ExtendedFloatingActionButton(
+                    onClick = viewModel::save,
+                    icon = {
+                        if (viewModel.saving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = LocalContentColor.current,
+                            )
+                        } else {
+                            Icon(Icons.Default.Check, contentDescription = null)
+                        }
+                    },
+                    text = {
+                        Text(
+                            if (viewModel.saving) "Saving…"
+                            else "Save ${changes.size} change${if (changes.size == 1) "" else "s"}"
+                        )
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        },
+        bottomBar = bottomBar,
+        snackbarHost = { SnackbarHost(snackbar) },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            when (day) {
+                DayState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                DayState.Missing -> MessageCard(
+                    emoji = "📅",
+                    title = "No row for this date",
+                    body = "The row for ${date.format(WEEKDAY)}, ${date.format(LONG_DATE)} is not " +
+                        "present in the '${SheetConfig.TAB_NAME}' tab of your sheet.",
+                    actionLabel = "Check again",
+                    onAction = viewModel::refresh,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                is DayState.Failed -> MessageCard(
+                    emoji = "⚠️",
+                    title = "Couldn't load this day",
+                    body = day.message,
+                    actionLabel = "Try again",
+                    onAction = viewModel::refresh,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                is DayState.Ready -> RoutineForm(
+                    entry = viewModel.entry,
+                    options = day.options,
+                    isWeekend = DayEntry.isWeekend(date),
+                    onChange = viewModel::update,
+                )
+            }
+        }
+    }
+
+    pendingAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingAction = null },
+            title = { Text("Discard changes?") },
+            text = { Text("You have changes for this day that aren't saved to the sheet yet.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAction = null
+                    action()
+                }) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAction = null }) { Text("Keep editing") }
+            },
+        )
+    }
+
+    if (pickingDate) {
+        CalendarDialog(
+            current = date,
+            onDismiss = { pickingDate = false },
+            onPick = { picked ->
+                pickingDate = false
+                if (picked != date) guarded { viewModel.showDate(picked) }
+            },
+        )
+    }
+}
+
+/** A month calendar limited to 2026. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CalendarDialog(
+    current: LocalDate,
+    onDismiss: () -> Unit,
+    onPick: (LocalDate) -> Unit,
+    confirmLabel: String = "Open",
+) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = current.toUtcMillis(),
+        yearRange = SheetConfig.FIRST_DAY.year..SheetConfig.LAST_DAY.year,
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = SheetConfig.isInRange(utcTimeMillis.toUtcDate())
+            override fun isSelectableYear(year: Int) =
+                year in SheetConfig.FIRST_DAY.year..SheetConfig.LAST_DAY.year
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = { state.selectedDateMillis?.let { onPick(it.toUtcDate()) } ?: onDismiss() },
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onPick(SheetConfig.logicalToday()) }) { Text("Today") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    ) {
+        DatePicker(state = state)
+    }
+}
+
+private val DONE_BLUE = Color(0xFF2563EB)
+
+/** A small ring that fills as entries are made, and becomes a blue tick when all are done. */
+@Composable
+private fun ProgressBadge(filled: Int, total: Int) {
+    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        if (filled >= total) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = "All $total entries done",
+                    tint = DONE_BLUE,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else {
+            CircularProgressIndicator(
+                progress = { filled / total.toFloat() },
+                modifier = Modifier.size(22.dp),
+                color = Color.White,
+                strokeWidth = 3.dp,
+                trackColor = Color.White.copy(alpha = 0.3f),
+            )
+        }
+    }
+}
+
+// The date picker works with midnight UTC in milliseconds.
+private fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+private fun Long.toUtcDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
+
+/** The coloured header: day name, date, arrows to move between days, and progress. */
+@Composable
+private fun DayHeader(
+    date: LocalDate,
+    filled: Int,
+    total: Int,
+    enabled: Boolean,
+    onPickDate: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.linearGradient(HeaderGradient))
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val canGoBack = enabled && date.isAfter(SheetConfig.FIRST_DAY)
+                val canGoForward = enabled && date.isBefore(SheetConfig.LAST_DAY)
+                IconButton(onClick = onPrevious, enabled = canGoBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Previous day",
+                        tint = Color.White.copy(alpha = if (canGoBack) 1f else 0.35f),
+                    )
+                }
+                // Tap the day and date to open the calendar.
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = enabled, onClickLabel = "Pick a date", onClick = onPickDate)
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = date.format(WEEKDAY),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = date.format(LONG_DATE),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.85f),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Default.DateRange,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onNext, enabled = canGoForward) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Next day",
+                        tint = Color.White.copy(alpha = if (canGoForward) 1f else 0.35f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LinearProgressIndicator(
+                    progress = { filled / total.toFloat() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(8.dp)
+                        .clip(CircleShape),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.3f),
+                    drawStopIndicator = {},
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("$filled / $total", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.width(10.dp))
+                ProgressBadge(filled = filled, total = total)
+                IconButton(onClick = onRefresh, enabled = enabled) {
+                    Icon(Icons.Default.Refresh, "Reload from sheet", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+/** All the fields for one day, grouped into cards in the order you fill them. */
+@Composable
+fun RoutineForm(
+    entry: DayEntry,
+    options: Map<RoutineField, List<String>>,
+    isWeekend: Boolean,
+    onChange: ((DayEntry) -> DayEntry) -> Unit,
+) {
+    @Composable
+    fun Time(field: RoutineField) = TimeField(
+        label = field.label,
+        time = entry.time(field),
+        onTimeChange = { t -> onChange { it.withTime(field, t) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    @Composable
+    fun Choice(field: RoutineField) = ChoiceField(
+        label = field.label,
+        value = entry.text(field),
+        options = options[field].orEmpty(),
+        onValueChange = { v -> onChange { it.withText(field, v) } },
+    )
+
+    @Composable
+    fun Toggle(field: RoutineField, emoji: String, modifier: Modifier) = ToggleTile(
+        emoji = emoji,
+        label = field.label,
+        checked = entry.isChecked(field),
+        onCheckedChange = { v -> onChange { it.withCheck(field, v) } },
+        modifier = modifier,
+    )
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Section("🌅", "Morning") {
+                Time(RoutineField.WAKE_UP)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Toggle(RoutineField.CYCLING, "🚲", Modifier.weight(1f))
+                    Toggle(RoutineField.BOOK, "📖", Modifier.weight(1f))
+                }
+            }
+        }
+        if (isWeekend) {
+            item { WeekendCard() }
+        } else {
+            officeSections(entry, options, onChange, { Time(it) }, { Choice(it) })
+        }
+        item {
+            Section("👕", "Outfit") {
+                Choice(RoutineField.SHIRT)
+                Choice(RoutineField.PANT)
+            }
+        }
+        item {
+            Section("🌙", "Night") {
+                Time(RoutineField.SLEEP)
+                // Columns AC ("M") and AD ("SE").
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Toggle(RoutineField.HAPPY, "😃", Modifier.weight(1f))
+                    Toggle(RoutineField.SE, "❄️", Modifier.weight(1f))
+                }
+                RemarksField(
+                    text = entry.text(RoutineField.REMARKS),
+                    onTextChange = { v -> onChange { it.withText(RoutineField.REMARKS, v) } },
+                )
+                PlainTextField(
+                    label = RoutineField.MOVIES.label,
+                    value = entry.text(RoutineField.MOVIES),
+                    onValueChange = { v -> onChange { it.withText(RoutineField.MOVIES, v) } },
+                )
+            }
+        }
+    }
+}
+
+/** Shown on Saturdays and Sundays instead of the office sections. */
+@Composable
+private fun WeekendCard() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(HeaderGradient))
+            .padding(vertical = 28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("🏖️", fontSize = 40.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "WEEKEND",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 4.sp,
+                color = Color.White,
+            )
+            Text(
+                text = "No office today. Enjoy!",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+        }
+    }
+}
+
+/** Going to office, Lunch & breaks, and Leaving office: weekdays only. */
+private fun LazyListScope.officeSections(
+    entry: DayEntry,
+    options: Map<RoutineField, List<String>>,
+    onChange: ((DayEntry) -> DayEntry) -> Unit,
+    time: @Composable (RoutineField) -> Unit,
+    choice: @Composable (RoutineField) -> Unit,
+) {
+    item {
+        Section("🏢", "Going to office") {
+            time(RoutineField.OFFICE_IN)
+            choice(RoutineField.TRANSPORT_TO_OFFICE)
+        }
+    }
+    item {
+        Section("🍱", "Lunch & breaks") {
+            TimePair(RoutineField.LUNCH_FROM, RoutineField.LUNCH_TO, entry, onChange)
+            DurationNote("Lunch", entry.time(RoutineField.LUNCH_FROM), entry.time(RoutineField.LUNCH_TO))
+            MultiChoiceField(
+                label = RoutineField.GAME.label,
+                value = entry.text(RoutineField.GAME),
+                options = options[RoutineField.GAME].orEmpty(),
+                onValueChange = { v -> onChange { it.withText(RoutineField.GAME, v) } },
+            )
+            TimePair(RoutineField.SNACKS_FROM, RoutineField.SNACKS_TO, entry, onChange)
+            DurationNote("Snacks", entry.time(RoutineField.SNACKS_FROM), entry.time(RoutineField.SNACKS_TO))
+        }
+    }
+    item {
+        Section("🏠", "Leaving office") {
+            time(RoutineField.OFFICE_OUT)
+            DurationNote("In office", entry.time(RoutineField.OFFICE_IN), entry.time(RoutineField.OFFICE_OUT))
+            choice(RoutineField.TRANSPORT_HOME)
+        }
+    }
+}
+
+@Composable
+fun MessageCard(
+    emoji: String,
+    title: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ElevatedCard(modifier = modifier.padding(24.dp), shape = RoundedCornerShape(24.dp)) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(emoji, fontSize = 48.sp)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            FilledTonalButton(onClick = onAction) { Text(actionLabel) }
+        }
+    }
+}
+
+// Lets Android Studio show the form without signing in.
+@Preview(showBackground = true, heightDp = 1400)
+@Composable
+private fun RoutineFormPreview() {
+    RoutineTheme {
+        val sample = DayEntry()
+            .withTime(RoutineField.WAKE_UP, LocalTime.of(7, 30))
+            .withCheck(RoutineField.CYCLING, true)
+            .withTime(RoutineField.LUNCH_FROM, LocalTime.of(13, 0))
+            .withTime(RoutineField.LUNCH_TO, LocalTime.of(13, 45))
+            .withText(RoutineField.TRANSPORT_TO_OFFICE, "Palladam Cab")
+        RoutineForm(entry = sample, options = emptyMap(), isWeekend = false, onChange = {})
+    }
+}

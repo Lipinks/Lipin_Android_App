@@ -1,0 +1,119 @@
+package com.example.helloworld
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** How a field is entered in the app and stored in the sheet. */
+enum class FieldKind { TIME, CHECK, CHOICE, MULTI_CHOICE, TEXT }
+
+/**
+ * A multi-select dropdown in Google Sheets keeps all picks in one cell, joined by ", ",
+ * for example "1st floor - Lunch, Video Games - Break".
+ */
+object MultiChoice {
+    fun split(cell: String): List<String> = cell.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    fun join(values: List<String>): String = values.joinToString(", ").trim()
+}
+
+/**
+ * Every value the app fills in, the sheet column it lives in, and that column's heading
+ * in row 1. Before reading or writing, the app checks that each heading matches, so it
+ * never writes into a tab whose columns are laid out differently (like "DR 2025").
+ *
+ * Columns M, Q, T, U, Y and Z hold formulas and are deliberately not listed here. Happy days
+ * are the TRUE days of column AC ("M"), not 😃 in the remarks any more.
+ */
+enum class RoutineField(
+    val label: String,
+    val column: String,
+    val header: String,
+    val kind: FieldKind,
+) {
+    WAKE_UP("Wake up", "D", "Wake Up", FieldKind.TIME),
+    CYCLING("Cycling", "E", "🚲", FieldKind.CHECK),
+    BOOK("Book read", "G", "Book", FieldKind.CHECK),
+    OFFICE_IN("Office in", "I", "Office in", FieldKind.TIME),
+    TRANSPORT_TO_OFFICE("Transport", "J", "Transport", FieldKind.CHOICE),
+    LUNCH_FROM("Lunch from", "K", "Lunch from", FieldKind.TIME),
+    LUNCH_TO("Lunch to", "L", "Lunch to", FieldKind.TIME),
+    GAME("Game", "N", "Game", FieldKind.MULTI_CHOICE),
+    SNACKS_FROM("Snacks from", "O", "Snacks from", FieldKind.TIME),
+    SNACKS_TO("Snacks to", "P", "Snacks to", FieldKind.TIME),
+    OFFICE_OUT("Office out", "R", "Office out", FieldKind.TIME),
+    TRANSPORT_HOME("Transport", "S", "Transport", FieldKind.CHOICE),
+    SHIRT("Shirt", "W", "Shirt", FieldKind.CHOICE),
+    PANT("Pant", "X", "Pant", FieldKind.CHOICE),
+    SLEEP("Sleep", "H", "Sleep", FieldKind.TIME),
+    REMARKS("Remarks", "AA", "Remarks (if any)", FieldKind.TEXT),
+    MOVIES("Movies / Series", "AB", "Movies\\Series", FieldKind.TEXT),
+    HAPPY("Happy day", "AC", "M", FieldKind.CHECK),
+    SE("SE day", "AD", "SE", FieldKind.CHECK);
+
+    /** 0-based column number: A = 0, B = 1, ..., AA = 26. */
+    val columnIndex: Int
+        get() = column.fold(0) { acc, letter -> acc * 26 + (letter - 'A' + 1) } - 1
+}
+
+/** One day's values, as shown and edited in the app. */
+data class DayEntry(
+    val times: Map<RoutineField, LocalTime> = emptyMap(),
+    val checks: Map<RoutineField, Boolean> = emptyMap(),
+    val texts: Map<RoutineField, String> = emptyMap(),
+) {
+    fun time(field: RoutineField): LocalTime? = times[field]
+    fun isChecked(field: RoutineField): Boolean = checks[field] == true
+    fun text(field: RoutineField): String = texts[field].orEmpty()
+
+    fun withTime(field: RoutineField, time: LocalTime?): DayEntry =
+        copy(times = if (time == null) times - field else times + (field to time))
+
+    fun withCheck(field: RoutineField, checked: Boolean): DayEntry =
+        copy(checks = checks + (field to checked))
+
+    fun withText(field: RoutineField, text: String): DayEntry =
+        copy(texts = texts + (field to text))
+
+    /** Fields whose value differs from [other]: exactly the cells that need saving. */
+    fun changedFrom(other: DayEntry): List<RoutineField> = RoutineField.entries.filter { field ->
+        when (field.kind) {
+            FieldKind.TIME -> time(field) != other.time(field)
+            FieldKind.CHECK -> isChecked(field) != other.isChecked(field)
+            FieldKind.CHOICE, FieldKind.MULTI_CHOICE, FieldKind.TEXT -> text(field) != other.text(field)
+        }
+    }
+
+    /** How many of [fields] have something in them. */
+    fun filledCount(fields: List<RoutineField>): Int = fields.count { field ->
+        if (field.kind == FieldKind.TIME) time(field) != null else text(field).isNotBlank()
+    }
+
+    companion object {
+        fun isWeekend(date: LocalDate): Boolean =
+            date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
+
+        /** The fields the progress bar tracks on [date]. Weekends hide the office fields. */
+        fun progressFields(date: LocalDate): List<RoutineField> =
+            if (isWeekend(date)) WEEKEND_PROGRESS_FIELDS else PROGRESS_FIELDS
+
+        /** What's still shown on a Saturday or Sunday. */
+        private val WEEKEND_PROGRESS_FIELDS: List<RoutineField> = listOf(
+            RoutineField.WAKE_UP, RoutineField.SHIRT, RoutineField.PANT, RoutineField.SLEEP,
+        )
+
+        /**
+         * The 12 entries the progress bar tracks: wake up, office in/out with transport,
+         * lunch and snack times, outfit and sleep. Game, cycling, book, remarks and movies
+         * don't count.
+         */
+        private val PROGRESS_FIELDS: List<RoutineField> = listOf(
+            RoutineField.WAKE_UP,
+            RoutineField.OFFICE_IN, RoutineField.TRANSPORT_TO_OFFICE,
+            RoutineField.LUNCH_FROM, RoutineField.LUNCH_TO,
+            RoutineField.SNACKS_FROM, RoutineField.SNACKS_TO,
+            RoutineField.OFFICE_OUT, RoutineField.TRANSPORT_HOME,
+            RoutineField.SHIRT, RoutineField.PANT,
+            RoutineField.SLEEP,
+        )
+    }
+}

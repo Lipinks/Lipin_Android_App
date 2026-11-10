@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Lipin</string>
+    <string name="widget_name">Lipin · Today</string>
+    <string name="widget_description">Log wake up, office, lunch, snacks and sleep times from your home screen</string>
+</resources>

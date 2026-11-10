@@ -1,0 +1,151 @@
+package com.example.helloworld
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+
+enum class ExpenseView { ENTRIES, ANALYTICS }
+
+sealed interface ExpenseState {
+    data object Loading : ExpenseState
+    data class Failed(val message: String) : ExpenseState
+    data class Ready(val data: ExpenseData) : ExpenseState
+}
+
+/** Loads the DE 2026 tab, and adds or edits entries in it. */
+class ExpenseViewModel(application: Application) : AndroidViewModel(application) {
+
+    var state by mutableStateOf<ExpenseState>(ExpenseState.Loading)
+        private set
+    var month by mutableStateOf(YearMonth.from(SheetConfig.clamp(LocalDate.now())))
+        private set
+    var view by mutableStateOf(ExpenseView.ENTRIES)
+        private set
+
+    /** Like the "Add Family" box in your Analytics tab: off leaves family expenses out of totals. */
+    var includeFamily by mutableStateOf(false)
+        private set
+
+    /** Category and mode breakdowns for the whole year instead of the chosen month. */
+    var wholeYear by mutableStateOf(false)
+        private set
+
+    /** The entry being added or edited, or null when the list is showing. */
+    var draft by mutableStateOf<ExpenseDraft?>(null)
+        private set
+    var saving by mutableStateOf(false)
+        private set
+    var refreshing by mutableStateOf(false)
+        private set
+
+    /** A failed refresh while older data is still on screen. */
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    val messages: Flow<String> = messageChannel.receiveAsFlow()
+
+    private val googleAuth = GoogleAuth(application)
+    private var loadJob: Job? = null
+
+    fun selectMonth(newMonth: YearMonth) { month = newMonth }
+    fun selectView(newView: ExpenseView) { view = newView }
+    fun changeIncludeFamily(include: Boolean) { includeFamily = include }
+    fun changeWholeYear(year: Boolean) { wholeYear = year }
+
+    fun reload() {
+        if (loadJob?.isActive == true) return
+        if (!ExpenseConfig.isConfigured) {
+            state = ExpenseState.Failed(
+                "Add your expenses sheet's ID to SheetConfig.kt (ExpenseConfig.SPREADSHEET_ID), " +
+                    "then rebuild the app."
+            )
+            return
+        }
+        refreshing = true
+        loadJob = viewModelScope.launch {
+            try {
+                state = ExpenseState.Ready(repository().load())
+                error = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (state is ExpenseState.Ready) error = describe(e) else state = ExpenseState.Failed(describe(e))
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
+    fun startAdding() {
+        val data = (state as? ExpenseState.Ready)?.data ?: return
+        val lastMode = data.transactions.maxByOrNull { it.row }?.mode ?: data.modes.firstOrNull().orEmpty()
+        draft = ExpenseDraft.forNew(lastMode)
+    }
+
+    fun startEditing(t: Transaction) {
+        draft = ExpenseDraft.forEdit(t)
+    }
+
+    fun updateDraft(change: (ExpenseDraft) -> ExpenseDraft) {
+        draft = draft?.let(change)
+    }
+
+    fun closeEditor() {
+        if (!saving) draft = null
+    }
+
+    fun saveDraft() {
+        val current = draft ?: return
+        val data = (state as? ExpenseState.Ready)?.data ?: return
+        if (saving) return
+        current.problem()?.let { problem ->
+            messageChannel.trySend(problem)
+            return
+        }
+        val entry = current.toTransaction()
+        saving = true
+        viewModelScope.launch {
+            try {
+                val repo = repository()
+                val original = current.original
+                if (original == null) repo.add(entry, data.modes, data.categories) else repo.update(original, entry)
+                draft = null
+                month = YearMonth.from(entry.date)
+                messageChannel.send(
+                    if (original == null) "Added ${formatMoney(entry.amount)} · ${entry.category} ✓" else "Entry updated ✓"
+                )
+                state = ExpenseState.Ready(repo.load())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messageChannel.send("Not saved. ${describe(e)}")
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    private suspend fun repository(): ExpenseRepository {
+        val token = googleAuth.accessToken() ?: throw SignInNeededException()
+        return ExpenseRepository(SheetsApi(token, ExpenseConfig.SPREADSHEET_ID))
+    }
+
+    private fun describe(e: Exception): String = friendlyMessage(
+        e,
+        getApplication<Application>().packageName,
+        tabName = ExpenseConfig.TAB_NAME,
+        idSetting = "ExpenseConfig.SPREADSHEET_ID",
+    )
+}

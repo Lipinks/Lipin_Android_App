@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A heart, centred in the 108x108 adaptive-icon canvas and kept inside the 66dp safe zone
+  so no launcher shape (circle, squircle) cuts it off. The path is the standard 24x24 heart,
+  scaled 2.2x and moved to the middle.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2.2"
+        android:scaleY="2.2"
+        android:translateX="27.6"
+        android:translateY="27.2">
+        <path
+            android:fillColor="#E11D48"
+            android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z" />
+    </group>
+    <!-- A soft highlight on the upper-left curve. -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M37,43a5,5 0,1 1,10 0a5,5 0,1 1,-10 0z" />
+</vector>
