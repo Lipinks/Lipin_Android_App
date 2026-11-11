@@ -88,6 +88,15 @@ fun ExpensesScreen(viewModel: ExpenseViewModel) {
             categories = data.categories,
             saving = viewModel.saving,
             snackbar = snackbar,
+            quickRemarks = viewModel.quickRemarks,
+            quickRemarkActions = remember(viewModel) {
+                QuickRemarkActions(
+                    add = viewModel::addQuickRemark,
+                    edit = viewModel::editQuickRemark,
+                    delete = viewModel::deleteQuickRemark,
+                    restore = viewModel::restoreQuickRemark,
+                )
+            },
             onChange = viewModel::updateDraft,
             onSave = viewModel::saveDraft,
             onClose = viewModel::closeEditor,
@@ -420,6 +429,8 @@ private fun ExpenseEditor(
     categories: List<String>,
     saving: Boolean,
     snackbar: SnackbarHostState,
+    quickRemarks: List<String>?,
+    quickRemarkActions: QuickRemarkActions,
     onChange: ((ExpenseDraft) -> ExpenseDraft) -> Unit,
     onSave: () -> Unit,
     onClose: () -> Unit,
@@ -580,16 +591,26 @@ private fun ExpenseEditor(
                 }
             }
 
-            OutlinedTextField(
-                value = draft.remarks,
-                onValueChange = { text -> onChange { it.copy(remarks = text) } },
-                label = { Text("Remarks") },
-                placeholder = { Text("For example: Bike stand") },
-                minLines = 2,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = draft.remarks,
+                    onValueChange = { text -> onChange { it.copy(remarks = text) } },
+                    label = { Text("Remarks") },
+                    placeholder = { Text("For example: Bike stand") },
+                    minLines = 2,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                // Tap a quick action to fill Remarks with it; you can still edit the text after.
+                QuickRemarksSection(
+                    items = quickRemarks,
+                    remarks = draft.remarks,
+                    snackbar = snackbar,
+                    onPick = { text -> onChange { it.copy(remarks = text) } },
+                    actions = quickRemarkActions,
+                )
+            }
 
             FieldGroup("Associates (optional)") {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -59,6 +59,34 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
     private val googleAuth = GoogleAuth(application)
     private var loadJob: Job? = null
 
+    /** The quick actions under Remarks, or null until they're read from the phone. */
+    var quickRemarks by mutableStateOf<List<String>?>(null)
+        private set
+    private val quickRemarksStore = QuickRemarksStore(application)
+
+    init {
+        viewModelScope.launch { quickRemarksStore.items.collect { quickRemarks = it } }
+    }
+
+    fun addQuickRemark(text: String) = changeQuickRemarks { QuickRemarks.add(it, text) }
+    fun editQuickRemark(old: String, text: String) = changeQuickRemarks { QuickRemarks.edit(it, old, text) }
+    fun deleteQuickRemark(item: String) = changeQuickRemarks { QuickRemarks.delete(it, item) }
+    fun restoreQuickRemark(item: String, index: Int) = changeQuickRemarks { QuickRemarks.restore(it, item, index) }
+
+    /** Shows the change straight away, then saves it on the phone. */
+    private fun changeQuickRemarks(change: (List<String>) -> List<String>) {
+        quickRemarks = change(quickRemarks ?: return)
+        viewModelScope.launch {
+            try {
+                quickRemarksStore.update(change)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messageChannel.send("Couldn't save your quick actions on this phone. Try again.")
+            }
+        }
+    }
+
     fun selectMonth(newMonth: YearMonth) { month = newMonth }
     fun selectView(newView: ExpenseView) { view = newView }
     fun changeIncludeFamily(include: Boolean) { includeFamily = include }
