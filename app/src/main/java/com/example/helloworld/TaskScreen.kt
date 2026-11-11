@@ -86,6 +86,8 @@ fun TasksScreen(viewModel: TaskViewModel) {
     Scaffold(
         topBar = {
             TaskHeader(
+                view = viewModel.view,
+                onViewChange = viewModel::selectView,
                 date = date,
                 enabled = !busy,
                 refreshing = viewModel.refreshing,
@@ -96,7 +98,7 @@ fun TasksScreen(viewModel: TaskViewModel) {
             )
         },
         floatingActionButton = {
-            if (viewModel.canSave || viewModel.saving) {
+            if (viewModel.view == TaskView.DAY && (viewModel.canSave || viewModel.saving)) {
                 ExtendedFloatingActionButton(
                     onClick = viewModel::save,
                     icon = {
@@ -130,7 +132,13 @@ fun TasksScreen(viewModel: TaskViewModel) {
                     onAction = viewModel::reload,
                     modifier = Modifier.align(Alignment.Center),
                 )
-                is TaskState.Ready -> when (val status = viewModel.status) {
+                is TaskState.Ready -> if (viewModel.view == TaskView.ANALYTICS) {
+                    TaskAnalytics(
+                        data = state.data,
+                        month = viewModel.analyticsMonth,
+                        onSelectMonth = viewModel::selectAnalyticsMonth,
+                    )
+                } else when (val status = viewModel.status) {
                     DayStatus.Missing, null -> MessageCard(
                         emoji = "📅",
                         title = "No row for this date",
@@ -206,6 +214,8 @@ fun TasksScreen(viewModel: TaskViewModel) {
 
 @Composable
 private fun TaskHeader(
+    view: TaskView,
+    onViewChange: (TaskView) -> Unit,
     date: LocalDate,
     enabled: Boolean,
     refreshing: Boolean,
@@ -221,33 +231,49 @@ private fun TaskHeader(
             .statusBarsPadding()
             .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val canGoBack = enabled && date.isAfter(SheetConfig.FIRST_DAY)
-            val canGoForward = enabled && date.isBefore(SheetConfig.LAST_DAY)
-            IconButton(onClick = onPrevious, enabled = canGoBack) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day", tint = Color.White.copy(alpha = if (canGoBack) 1f else 0.35f))
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(enabled = enabled, onClickLabel = "Pick a date", onClick = onPickDate)
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("🗂️ Tasks", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
-                Text(date.format(TASK_WEEKDAY), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(date.format(TASK_DATE), style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f))
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Default.DateRange, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+        if (view == TaskView.DAY) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val canGoBack = enabled && date.isAfter(SheetConfig.FIRST_DAY)
+                val canGoForward = enabled && date.isBefore(SheetConfig.LAST_DAY)
+                IconButton(onClick = onPrevious, enabled = canGoBack) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day", tint = Color.White.copy(alpha = if (canGoBack) 1f else 0.35f))
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = enabled, onClickLabel = "Pick a date", onClick = onPickDate)
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("🗂️ Tasks", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
+                    Text(date.format(TASK_WEEKDAY), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(date.format(TASK_DATE), style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f))
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.DateRange, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+                    }
+                }
+                IconButton(onClick = onNext, enabled = canGoForward) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day", tint = Color.White.copy(alpha = if (canGoForward) 1f else 0.35f))
                 }
             }
-            IconButton(onClick = onNext, enabled = canGoForward) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day", tint = Color.White.copy(alpha = if (canGoForward) 1f else 0.35f))
+        } else {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Text("🗂️ Tasks", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
+                Text("Analytics", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Days spent on each task", style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Spacer(Modifier.height(8.dp))
+        // Day | Analytics switch, and reload.
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            HeaderSwitch(
+                options = listOf(TaskView.DAY to "📝  Day", TaskView.ANALYTICS to "📊  Analytics"),
+                selected = view,
+                onSelect = onViewChange,
+                modifier = Modifier.weight(1f),
+            )
             if (refreshing) {
                 CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = Color.White, strokeWidth = 2.dp)
             } else {

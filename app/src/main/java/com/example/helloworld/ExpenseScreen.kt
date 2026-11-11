@@ -209,33 +209,46 @@ private fun ExpenseHeader(
             }
         }
         Spacer(Modifier.height(12.dp))
-        // Entries | Analytics switch.
-        Row(
-            modifier = Modifier
-                .padding(end = 16.dp)
-                .fillMaxWidth()
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.15f))
-                .padding(4.dp),
-        ) {
-            listOf(ExpenseView.ENTRIES to "📒  Entries", ExpenseView.ANALYTICS to "📊  Analytics").forEach { (option, label) ->
-                val selected = option == view
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(if (selected) Color.White else Color.Transparent)
-                        .clickable { onViewChange(option) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (selected) HeaderGradient.first() else Color.White,
-                    )
-                }
+        HeaderSwitch(
+            options = listOf(ExpenseView.ENTRIES to "📒  Entries", ExpenseView.ANALYTICS to "📊  Analytics"),
+            selected = view,
+            onSelect = onViewChange,
+            modifier = Modifier.padding(end = 16.dp).fillMaxWidth(),
+        )
+    }
+}
+
+/** A two-way pill switch for the coloured headers, like Entries | Analytics. */
+@Composable
+internal fun <T> HeaderSwitch(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.15f))
+            .padding(4.dp),
+    ) {
+        options.forEach { (option, label) ->
+            val isSelected = option == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(if (isSelected) Color.White else Color.Transparent)
+                    .clickable { onSelect(option) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isSelected) HeaderGradient.first() else Color.White,
+                )
             }
         }
     }

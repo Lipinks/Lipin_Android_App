@@ -477,7 +477,7 @@ private fun StatTiles(stats: MonthStats, modifier: Modifier = Modifier) {
 private fun Int?.asDuration(): String = this?.let(::formatDuration) ?: "–"
 
 @Composable
-private fun StatTile(emoji: String, value: String, label: String, modifier: Modifier = Modifier) {
+internal fun StatTile(emoji: String, value: String, label: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),

@@ -239,7 +239,7 @@ fun ExpenseAnalytics(
 }
 
 @Composable
-private fun AnalyticsCard(
+internal fun AnalyticsCard(
     emoji: String,
     title: String,
     modifier: Modifier = Modifier,

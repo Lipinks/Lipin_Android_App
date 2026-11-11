@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 
 sealed interface TaskState {
     data object Loading : TaskState
@@ -32,6 +33,9 @@ data class TaskDraft(
     val newColor: Color,
 )
 
+/** What the Tasks tab shows. */
+enum class TaskView { DAY, ANALYTICS }
+
 /** Loads the Daily Tasks 2026 tab and saves a day's remarks and task. */
 class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -47,6 +51,17 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
+
+    /** The day form or the days-per-task analytics. */
+    var view by mutableStateOf(TaskView.DAY)
+        private set
+
+    /** The month the analytics show, or null for the whole year. */
+    var analyticsMonth by mutableStateOf<YearMonth?>(null)
+        private set
+
+    fun selectView(newView: TaskView) { view = newView }
+    fun selectAnalyticsMonth(month: YearMonth?) { analyticsMonth = month }
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     val messages: Flow<String> = messageChannel.receiveAsFlow()
