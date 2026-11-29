@@ -110,16 +110,12 @@ private fun AnalyticsHeader(refreshing: Boolean, onRefresh: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                Text("✏️ Routines", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
                 Text(
                     text = "Analytics",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                )
-                Text(
-                    text = "From your ${SheetConfig.TAB_NAME} tab",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.85f),
                 )
             }
             if (refreshing) {
@@ -135,6 +131,7 @@ private fun AnalyticsHeader(refreshing: Boolean, onRefresh: () -> Unit) {
                     Icon(Icons.Default.Refresh, contentDescription = "Reload from sheet", tint = Color.White)
                 }
             }
+            SettingsButton()
         }
     }
 }

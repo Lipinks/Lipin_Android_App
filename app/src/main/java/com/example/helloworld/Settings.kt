@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +71,19 @@ interface AppLockSettings {
 
 val LocalAppLock = staticCompositionLocalOf<AppLockSettings?> { null }
 
-/** Full-screen settings, opened from the ⚙️ on the Daily entry header. */
+/** Opens Settings from any page's header. Provided by the signed-in app. */
+val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** The ⚙️ for the coloured headers: opens Settings. */
+@Composable
+fun SettingsButton() {
+    val open = LocalOpenSettings.current ?: return
+    IconButton(onClick = open) {
+        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+    }
+}
+
+/** Full-screen settings, opened from the ⚙️ on any page's header. */
 @Composable
 fun SettingsScreen(onClose: () -> Unit) {
     val lock = LocalAppLock.current

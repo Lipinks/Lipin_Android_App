@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.BadgedBox
@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +79,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -208,60 +213,83 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
         showPage(if (currentPage.isAnalytics) Page.of(currentPage.module, analytics = false) else Page.DAILY_ENTRY)
     }
 
-    Scaffold(
-        bottomBar = {
-            if (!editingExpense) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    Module.entries.forEach { module ->
-                        val main = Page.of(module, analytics = false)
-                        // Routines shows how many of the last 7 days are incomplete.
-                        val badge = if (module == Module.ROUTINES) dayViewModel.incompleteDays.size else 0
-                        NavigationBarItem(
-                            selected = currentPage == main,
-                            onClick = { showPage(main) },
-                            icon = {
-                                BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) {
-                                    Text(module.emoji, fontSize = 20.sp)
+    val bandColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+    // Every page header can open Settings.
+    CompositionLocalProvider(LocalOpenSettings provides { showingSettings = true }) {
+        Scaffold(
+            bottomBar = {
+                if (!editingExpense) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        Module.entries.forEach { module ->
+                            val main = Page.of(module, analytics = false)
+                            // Routines shows how many of the last 7 days are incomplete.
+                            val badge = if (module == Module.ROUTINES) dayViewModel.incompleteDays.size else 0
+                            if (module == currentPage.module) {
+                                // The open module and its Analytics share one band.
+                                val analytics = Page.of(module, analytics = true)
+                                Row(
+                                    modifier = Modifier
+                                        .weight(2f)
+                                        .drawBehind {
+                                            val inset = 6.dp.toPx()
+                                            drawRoundRect(
+                                                color = bandColor,
+                                                topLeft = Offset(0f, inset),
+                                                size = Size(size.width, size.height - 2 * inset),
+                                                cornerRadius = CornerRadius(24.dp.toPx()),
+                                            )
+                                        },
+                                    // Same gap as between the other items, so all four stay equally wide.
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    PageItem(currentPage == main, { showPage(main) }, module.emoji, module.label, badge)
+                                    PageItem(currentPage == analytics, { showPage(analytics) }, "📊", "Analytics")
                                 }
-                            },
-                            label = { Text(module.label) },
-                        )
-                        // Only the open module shows its Analytics, right next to it.
-                        if (module == currentPage.module) {
-                            val analytics = Page.of(module, analytics = true)
-                            NavigationBarItem(
-                                selected = currentPage == analytics,
-                                onClick = { showPage(analytics) },
-                                icon = { Text("📊", fontSize = 20.sp) },
-                                label = { Text("Analytics") },
-                            )
+                            } else {
+                                PageItem(currentPage == main, { showPage(main) }, module.emoji, module.label, badge)
+                            }
                         }
                     }
                 }
-            }
-        },
-        // Each page draws its own coloured header under the status bar.
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
-        HorizontalPager(
-            state = pager,
-            userScrollEnabled = !editingExpense,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding),
-        ) { index ->
-            when (Page.entries[index]) {
-                Page.DAILY_ENTRY -> DayScreen(dayViewModel, onOpenSettings = { showingSettings = true })
-                Page.ROUTINE_ANALYTICS -> AnalyticsScreen(analyticsViewModel)
-                Page.EXPENSE_ENTRIES -> ExpensesScreen(expenseViewModel, ExpenseView.ENTRIES)
-                Page.EXPENSE_ANALYTICS -> ExpensesScreen(expenseViewModel, ExpenseView.ANALYTICS)
-                Page.TASK_DAY -> TasksScreen(taskViewModel, TaskView.DAY)
-                Page.TASK_ANALYTICS -> TasksScreen(taskViewModel, TaskView.ANALYTICS)
+            },
+            // Each page draws its own coloured header under the status bar.
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { padding ->
+            HorizontalPager(
+                state = pager,
+                userScrollEnabled = !editingExpense,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+            ) { index ->
+                when (Page.entries[index]) {
+                    Page.DAILY_ENTRY -> DayScreen(dayViewModel)
+                    Page.ROUTINE_ANALYTICS -> AnalyticsScreen(analyticsViewModel)
+                    Page.EXPENSE_ENTRIES -> ExpensesScreen(expenseViewModel, ExpenseView.ENTRIES)
+                    Page.EXPENSE_ANALYTICS -> ExpensesScreen(expenseViewModel, ExpenseView.ANALYTICS)
+                    Page.TASK_DAY -> TasksScreen(taskViewModel, TaskView.DAY)
+                    Page.TASK_ANALYTICS -> TasksScreen(taskViewModel, TaskView.ANALYTICS)
+                }
             }
         }
     }
+}
+
+/** One bottom-bar item: an emoji icon (with a count badge when [badge] > 0) and a label. */
+@Composable
+private fun RowScope.PageItem(selected: Boolean, onClick: () -> Unit, emoji: String, label: String, badge: Int = 0) {
+    NavigationBarItem(
+        selected = selected,
+        onClick = onClick,
+        icon = {
+            BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) {
+                Text(emoji, fontSize = 20.sp)
+            }
+        },
+        label = { Text(label, maxLines = 1) },
+    )
 }
 
 @Composable
@@ -326,7 +354,7 @@ fun WelcomeScreen(message: String?, onSignIn: () -> Unit) {
 }
 
 @Composable
-private fun DayScreen(viewModel: RoutineViewModel, onOpenSettings: () -> Unit) {
+private fun DayScreen(viewModel: RoutineViewModel) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -358,7 +386,6 @@ private fun DayScreen(viewModel: RoutineViewModel, onOpenSettings: () -> Unit) {
                 onPrevious = { guarded(viewModel::showPreviousDay) },
                 onNext = { guarded(viewModel::showNextDay) },
                 onRefresh = { guarded(viewModel::refresh) },
-                onOpenSettings = onOpenSettings,
             )
         },
         floatingActionButton = {
@@ -585,7 +612,6 @@ private fun DayHeader(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenSettings: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -670,9 +696,7 @@ private fun DayHeader(
                 IconButton(onClick = onRefresh, enabled = enabled) {
                     Icon(Icons.Default.Refresh, "Reload from sheet", tint = Color.White)
                 }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Default.Settings, "Settings", tint = Color.White)
-                }
+                SettingsButton()
             }
         }
     }

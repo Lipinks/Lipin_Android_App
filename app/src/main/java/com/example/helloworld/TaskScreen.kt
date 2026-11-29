@@ -277,6 +277,7 @@ private fun TaskHeader(
                     Icon(Icons.Default.Refresh, "Reload from sheet", tint = Color.White)
                 }
             }
+            SettingsButton()
         }
     }
 }

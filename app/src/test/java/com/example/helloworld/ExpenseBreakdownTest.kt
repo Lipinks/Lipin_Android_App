@@ -10,8 +10,14 @@ import java.time.YearMonth
 /** Expense totals and breakdowns count spending only. */
 class ExpenseBreakdownTest {
 
-    private fun entry(category: String, amount: Double, mode: String = "UPI", isIncome: Boolean = false) = Transaction(
-        row = 0, date = LocalDate.of(2026, 11, 5), time = null, mode = mode, isIncome = isIncome,
+    private fun entry(
+        category: String,
+        amount: Double,
+        mode: String = "UPI",
+        isIncome: Boolean = false,
+        date: LocalDate = LocalDate.of(2026, 11, 5),
+    ) = Transaction(
+        row = 0, date = date, time = null, mode = mode, isIncome = isIncome,
         amount = amount, category = category, family = false, remarks = "", associate = "", associatedAmount = null,
     )
 
@@ -45,6 +51,22 @@ class ExpenseBreakdownTest {
         assertEquals(700.0, stats.monthly.single().expense, 0.001)
         // Not added to income either: the money was in the Expense column.
         assertEquals(50000.0, stats.monthIncome, 0.001)
+    }
+
+    @Test
+    fun openingACategoryListsItsExpensesNewestFirst() {
+        val food = listOf(
+            entry("Food/Groceries", 120.0, date = LocalDate.of(2026, 11, 2)),
+            entry("Food/Groceries ", 80.0, date = LocalDate.of(2026, 11, 20)), // stray space, same category
+            entry("Food/Groceries", 999.0, date = LocalDate.of(2026, 10, 30)), // October
+            entry("Transport", 50.0),
+        )
+        val stats = ExpenseStats(data.copy(transactions = food), YearMonth.of(2026, 11), includeFamily = false, wholeYear = false)
+        assertEquals(listOf(80.0, 120.0), stats.entriesIn("Food/Groceries").map { it.amount })
+        val year = ExpenseStats(data.copy(transactions = food), YearMonth.of(2026, 11), includeFamily = false, wholeYear = true)
+        assertEquals(listOf(80.0, 120.0, 999.0), year.entriesIn("Food/Groceries").map { it.amount })
+        // Rewards/Interests isn't a slice, so it has nothing to list.
+        assertEquals(emptyList<Transaction>(), ExpenseStats(data, YearMonth.of(2026, 11), false, false).entriesIn("Rewards/Interests/Investments"))
     }
 
     @Test

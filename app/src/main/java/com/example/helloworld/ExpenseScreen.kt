@@ -180,17 +180,14 @@ private fun ExpenseHeader(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                if (view == ExpenseView.ANALYTICS) {
+                    Text("💸 Expenses", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
+                }
                 Text(
-                    text = "Expenses",
+                    text = if (view == ExpenseView.ANALYTICS) "Analytics" else "Expenses",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                )
-                Text(
-                    text = if (view == ExpenseView.ANALYTICS) "Analytics · from your ${ExpenseConfig.TAB_NAME} tab"
-                    else "From your ${ExpenseConfig.TAB_NAME} tab",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.85f),
                 )
             }
             if (refreshing) {
@@ -206,6 +203,7 @@ private fun ExpenseHeader(
                     Icon(Icons.Default.Refresh, contentDescription = "Reload from sheet", tint = Color.White)
                 }
             }
+            SettingsButton()
         }
     }
 }

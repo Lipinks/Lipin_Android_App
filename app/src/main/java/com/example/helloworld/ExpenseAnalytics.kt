@@ -1,6 +1,14 @@
 package com.example.helloworld
 
 import androidx.compose.foundation.Canvas
+import java.time.format.DateTimeFormatter
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,8 +98,15 @@ class ExpenseStats(data: ExpenseData, val month: YearMonth, includeFamily: Boole
     val byCategory: List<Share> = shares(scoped) { it.category }
     val byMode: List<Share> = shares(scoped) { it.mode }
 
+    /** The expenses behind one [byCategory] slice, newest first. */
+    fun entriesIn(category: String): List<Transaction> = scoped
+        .filter { groupName(it.category) == category }
+        .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.time })
+
+    private fun groupName(name: String) = name.trim().ifEmpty { "Other" }
+
     private fun shares(items: List<Transaction>, key: (Transaction) -> String): List<Share> =
-        items.groupBy { key(it).trim().ifEmpty { "Other" } }
+        items.groupBy { groupName(key(it)) }
             .map { (name, group) -> Share(name, group.sumOf { it.amount }) }
             .filter { it.amount > 0 }
             .sortedByDescending { it.amount }
@@ -115,6 +130,8 @@ fun ExpenseAnalytics(
     val scopeName = if (wholeYear) "2026" else monthName
     val sides = Modifier.padding(horizontal = 16.dp)
     var series by remember { mutableStateOf(MonthlySeries.EXPENSE) }
+    // The category opened in "Where it went", to list its expenses. Stays open across months.
+    var openCategory by remember { mutableStateOf<String?>(null) }
     // Swiping sideways on a monthly card shows the month before or after. The breakdowns only
     // follow the month when they're showing one month.
     val swipeMonth = sides.swipeMonths(month, onMonthSelected)
@@ -208,20 +225,51 @@ fun ExpenseAnalytics(
                     EmptyNote("No expenses for $scopeName.")
                 } else {
                     val colors = stats.byCategory.map { colorFor(it.name, data.categories) }
+                    val open = stats.byCategory.firstOrNull { it.name == openCategory }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Doughnut(stats.byCategory, colors, Modifier.size(200.dp))
+                        // The open category stays bright; the rest fade.
+                        Doughnut(
+                            shares = stats.byCategory,
+                            colors = stats.byCategory.mapIndexed { i, share ->
+                                if (open == null || share == open) colors[i] else colors[i].copy(alpha = 0.25f)
+                            },
+                            modifier = Modifier.size(200.dp),
+                        )
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(formatMoney(stats.scopeTotal), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(formatMoney(open?.amount ?: stats.scopeTotal), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = open?.name ?: "spent",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(120.dp),
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
-                    stats.byCategory.forEachIndexed { i, share ->
-                        LegendRow(
-                            color = colors[i],
-                            label = "${categoryEmoji(share.name)}  ${share.name}",
-                            amount = share.amount,
-                            percent = share.amount / stats.scopeTotal,
+                    if (open == null) {
+                        Text(
+                            text = "Tap a category to see its expenses",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
                         )
+                    }
+                    stats.byCategory.forEachIndexed { i, share ->
+                        val isOpen = share == open
+                        Column {
+                            LegendRow(
+                                color = colors[i],
+                                label = "${categoryEmoji(share.name)}  ${share.name}",
+                                amount = share.amount,
+                                percent = share.amount / stats.scopeTotal,
+                                open = isOpen,
+                                onClick = { openCategory = if (isOpen) null else share.name },
+                            )
+                            if (isOpen) CategoryEntries(stats.entriesIn(share.name), colors[i])
+                        }
                     }
                 }
             }
@@ -355,8 +403,15 @@ private fun Doughnut(shares: List<Share>, colors: List<Color>, modifier: Modifie
 }
 
 @Composable
-private fun LegendRow(color: Color, label: String, amount: Double, percent: Double) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun LegendRow(color: Color, label: String, amount: Double, percent: Double, open: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (open) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .clickable(onClickLabel = if (open) "Hide expenses" else "Show expenses", onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(
             Modifier
                 .size(12.dp)
@@ -374,6 +429,57 @@ private fun LegendRow(color: Color, label: String, amount: Double, percent: Doub
                 .padding(start = 8.dp)
                 .width(36.dp),
         )
+        Icon(
+            imageVector = if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+private val ENTRY_DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+private val ENTRY_CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+
+/** The expenses in an opened category, newest first, with a line in the category's colour. */
+@Composable
+private fun CategoryEntries(entries: List<Transaction>, color: Color) {
+    Column(
+        modifier = Modifier
+            .padding(start = 11.dp, top = 4.dp, bottom = 4.dp)
+            .drawBehind { drawRect(color, size = Size(2.dp.toPx(), size.height)) }
+            .padding(start = 14.dp, end = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = if (entries.size == 1) "1 expense" else "${entries.size} expenses",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        entries.forEach { t ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = t.remarks.ifBlank { t.category.trim() },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            t.date.format(ENTRY_DAY),
+                            t.time?.format(ENTRY_CLOCK),
+                            t.mode.trim().takeIf { it.isNotEmpty() },
+                            "Fam.".takeIf { t.family },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(formatMoney(t.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
