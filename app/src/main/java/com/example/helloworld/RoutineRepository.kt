@@ -117,7 +117,7 @@ class RoutineRepository(private val api: SheetsApi) {
                 snacksTo = timeOfValue(raw(RoutineField.SNACKS_TO)),
                 cycling = isTrueValue(raw(RoutineField.CYCLING)),
                 book = isTrueValue(raw(RoutineField.BOOK)),
-                // Happy and SE days are the ticked days of columns AC ("M") and AD ("SE").
+                // Happy and SE days are the ticked days of columns AB ("M") and AC ("SE").
                 happy = isTrueValue(raw(RoutineField.HAPPY)),
                 se = isTrueValue(raw(RoutineField.SE)),
             )
@@ -159,7 +159,7 @@ class RoutineRepository(private val api: SheetsApi) {
         return entry
     }
 
-    /** What you wore each 2026 day: Shirt (W), Pant (X), T-Shirt (AE) and Shorts (AF), for the outfit queues. One read. */
+    /** What you wore each 2026 day: Shirt (W), Pant (X), T-Shirt (AD) and Shorts (AE), for the outfit queues. One read. */
     suspend fun loadOutfitHistory(): Map<LocalDate, Worn> {
         val tab = SheetConfig.TAB_NAME
         val kinds = GarmentKind.entries
@@ -183,7 +183,7 @@ class RoutineRepository(private val api: SheetsApi) {
         }.toMap()
     }
 
-    /** The 2026 dates whose 😃 (column AC, "M") is ticked, for the widget's bar. One small read. */
+    /** The 2026 dates whose 😃 (column AB, "M") is ticked, for the widget's bar. One small read. */
     suspend fun loadHappyDates(): Set<LocalDate> {
         val tab = SheetConfig.TAB_NAME
         val happy = RoutineField.HAPPY.column

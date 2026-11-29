@@ -36,10 +36,10 @@ class OutfitStore(private val context: Context) {
     }
 
     /** Saves the list, writing a new file first so a crash can't leave half a list. */
-    suspend fun save(garments: List<Garment>, pendingDeletes: List<String>) = withContext(Dispatchers.IO) {
+    suspend fun save(garments: List<Garment>, pendingDeletes: List<String>, synced: Map<String, String>) = withContext(Dispatchers.IO) {
         folder.mkdirs()
         val temp = File(folder, "outfits.json.tmp")
-        temp.writeText(WardrobeJson.encode(garments, pendingDeletes))
+        temp.writeText(WardrobeJson.encode(garments, pendingDeletes, synced))
         if (!temp.renameTo(listFile)) {
             listFile.delete()
             if (!temp.renameTo(listFile)) throw IOException("Couldn't save the clothes list.")

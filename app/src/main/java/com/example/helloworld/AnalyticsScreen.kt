@@ -304,7 +304,7 @@ private fun CalendarDay(day: Int, happy: Boolean, se: Boolean, isToday: Boolean,
     }
 }
 
-/** SE days (column AD) this month, and in the whole year, side by side. */
+/** SE days (column AC) this month, and in the whole year, side by side. */
 @Composable
 private fun SeCard(stats: MonthStats, monthName: String, modifier: Modifier = Modifier) {
     ElevatedCard(

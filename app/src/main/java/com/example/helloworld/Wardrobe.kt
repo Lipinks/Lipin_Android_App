@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/** What a photo shows, matching its column in the sheet: Shirt (W), Pant (X), T-Shirt (AE) or Shorts (AF). */
+/** What a photo shows, matching its column in the sheet: Shirt (W), Pant (X), T-Shirt (AD) or Shorts (AE). */
 enum class GarmentKind(val field: RoutineField, val label: String, val plural: String, val emoji: String) {
     SHIRT(RoutineField.SHIRT, "Shirt", "Shirts", "👔"),
     PANT(RoutineField.PANT, "Pant", "Pants", "👖"),
@@ -39,7 +39,7 @@ data class Garment(
     fun wornIn(worn: Worn): Boolean = isLinked && kind != null && worn[kind].equals(name.trim(), ignoreCase = true)
 }
 
-/** What a day's row says you wore, by kind: Shirt (W), Pant (X), T-Shirt (AE) and Shorts (AF). */
+/** What a day's row says you wore, by kind: Shirt (W), Pant (X), T-Shirt (AD) and Shorts (AE). */
 data class Worn(private val names: Map<GarmentKind, String>) {
     constructor(vararg names: Pair<GarmentKind, String>) : this(names.toMap())
 
@@ -89,11 +89,14 @@ object WardrobeQueue {
     }
 }
 
-/** The garment list as JSON: kept on the phone, and as "Lipin outfits.json" in the Drive backup. */
+/** The phone's copy of the garment list, as JSON (the shared list is the Outfit Tracker tab). */
 object WardrobeJson {
 
-    /** [pendingDeletes] are Drive photos still to bin after garments were removed offline. */
-    fun encode(garments: List<Garment>, pendingDeletes: List<String> = emptyList()): String {
+    /**
+     * [pendingDeletes] are Drive photos still to bin after garments were removed offline;
+     * [synced] is what the Outfit Tracker tab said for each garment at the last sync.
+     */
+    fun encode(garments: List<Garment>, pendingDeletes: List<String> = emptyList(), synced: Map<String, String> = emptyMap()): String {
         val list = JSONArray()
         garments.forEach { g ->
             list.put(
@@ -109,10 +112,11 @@ object WardrobeJson {
         }
         val root = JSONObject().put("version", 2).put("garments", list)
         if (pendingDeletes.isNotEmpty()) root.put("pendingDeletes", JSONArray(pendingDeletes))
+        if (synced.isNotEmpty()) root.put("synced", JSONObject(synced))
         return root.toString()
     }
 
-    data class Saved(val garments: List<Garment>, val pendingDeletes: List<String>)
+    data class Saved(val garments: List<Garment>, val pendingDeletes: List<String>, val synced: Map<String, String> = emptyMap())
 
     fun decode(text: String): Saved = try {
         val root = JSONObject(text)
@@ -134,7 +138,12 @@ object WardrobeJson {
             )
         }
         val deletes = root.optJSONArray("pendingDeletes")
-        Saved(garments, (0 until (deletes?.length() ?: 0)).mapNotNull { deletes?.optString(it)?.takeIf(String::isNotBlank) })
+        val synced = root.optJSONObject("synced")
+        Saved(
+            garments,
+            (0 until (deletes?.length() ?: 0)).mapNotNull { deletes?.optString(it)?.takeIf(String::isNotBlank) },
+            synced?.keys()?.asSequence()?.associateWith { synced.optString(it) }.orEmpty(),
+        )
     } catch (e: JSONException) {
         Saved(emptyList(), emptyList())
     }

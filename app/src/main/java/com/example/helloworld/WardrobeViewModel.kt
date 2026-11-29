@@ -21,7 +21,7 @@ import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
 import java.util.UUID
 
-/** Where the Google Drive backup stands. */
+/** Where the sync with your sheet's Outfit Tracker tab and Google Drive stands. */
 sealed interface BackupState {
     data object Idle : BackupState
     data object Running : BackupState
@@ -29,8 +29,9 @@ sealed interface BackupState {
 }
 
 /**
- * Your clothes photos (shirts, pants, T-shirts, shorts): kept on the phone, backed up to Google
- * Drive, and queued by when you last wore each one (from those columns of your Daily Routines sheet).
+ * Your clothes photos (shirts, pants, T-shirts, shorts): kept on the phone, listed in the
+ * "Outfit Tracker" tab of your Daily Routines sheet, photos backed up to Google Drive, and queued
+ * by when you last wore each one (from those columns of the sheet).
  */
 class WardrobeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -64,8 +65,11 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
     private val store = OutfitStore(application)
     private val googleAuth = GoogleAuth(application)
     private var pendingDeletes: List<String> = emptyList()
+
+    /** What the Outfit Tracker tab said for each photo the last time the two matched. */
+    private var synced: Map<String, String> = emptyMap()
     private val saving = Mutex()
-    private val backingUp = Mutex()
+    private val syncing = Mutex()
 
     /** Photos that aren't on Drive yet. */
     val waitingForBackup: Int get() = garments.orEmpty().count { it.driveId == null }
@@ -79,12 +83,11 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val saved = store.load()
             pendingDeletes = saved.pendingDeletes
+            synced = saved.synced
             garments = saved.garments
-            if (saved.garments.isNotEmpty()) {
-                loadHistory()
-                // Finish a backup that didn't complete last time, without popping up Google's consent page.
-                if (saved.garments.any { it.driveId == null } || pendingDeletes.isNotEmpty()) backUp(quiet = true, askConsent = false)
-            }
+            if (saved.garments.isNotEmpty()) loadHistory()
+            // Pick up names changed in the sheet, without popping up Google's Drive consent page.
+            sync(quiet = true, askConsent = false)
         }
     }
 
@@ -105,6 +108,12 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
                 loadingHistory = false
             }
         }
+    }
+
+    /** The refresh button: what you wore, and the Outfit Tracker tab. */
+    fun refresh() {
+        loadHistory()
+        viewModelScope.launch { sync(quiet = true, askConsent = false) }
     }
 
     /** Daily entry loaded or saved [date]: [worn] is what the sheet has for it now. */
@@ -139,7 +148,7 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
             // The first photos: read what you've worn so far, so the queue is right straight away.
             if (history.isEmpty()) loadHistory()
             // You just added photos, so this is a good moment to ask for Drive access the first time.
-            backUp(quiet = true, askConsent = true)
+            sync(quiet = true, askConsent = true)
         }
     }
 
@@ -147,7 +156,7 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
     fun link(id: String, kind: GarmentKind, name: String) {
         viewModelScope.launch {
             change { list -> list.map { if (it.id == id) it.copy(kind = kind, name = name.trim()) else it } }
-            backUp(quiet = true, askConsent = false)
+            sync(quiet = true, askConsent = false)
         }
     }
 
@@ -157,71 +166,93 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
             garment.driveId?.let { pendingDeletes = pendingDeletes + it }
             change { list -> list.filterNot { it.id == id } }
             store.deletePhoto(garment.photo)
-            backUp(quiet = true, askConsent = false)
+            sync(quiet = true, askConsent = false)
         }
     }
 
     fun backUpNow() {
-        viewModelScope.launch { backUp(quiet = false, askConsent = true) }
+        viewModelScope.launch { sync(quiet = false, askConsent = true) }
     }
 
-    /** Brings the photos back from Google Drive (on a new phone). */
+    /** Brings the photos listed in the Outfit Tracker tab onto this phone (a new phone). */
     fun restore() {
         if (restoring) return
         restoring = true
         viewModelScope.launch {
             try {
-                val token = driveToken(askConsent = true) { restoreWith(it) } ?: return@launch
-                restoreWith(token)
+                sync(quiet = false, askConsent = true)
             } finally {
                 restoring = false
             }
         }
     }
 
-    private suspend fun restoreWith(token: String) {
-        try {
-            val restored = WardrobeBackup(DriveApi(token), store).restore()
-            if (restored == null) {
-                messageChannel.send("No clothes backed up in Google Drive yet.")
-                return
-            }
-            change { current -> current + restored.filter { r -> current.none { it.id == r.id } } }
-            messageChannel.send("Restored ${restored.size} photos from Google Drive ✓")
-            loadHistory()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            messageChannel.send("Couldn't restore. ${driveProblem(e)}")
-        }
-    }
-
     /**
-     * Uploads new photos and the list. [quiet] skips the "backed up" message for automatic runs;
-     * [askConsent] lets Google show its Drive consent page if it needs to.
+     * Brings in changes made in the Outfit Tracker tab, backs photos up to Drive (when Google
+     * allows it), and writes the list back to the tab. [quiet] skips the "backed up" message for
+     * automatic runs; [askConsent] lets Google show its Drive consent page if it needs to.
      */
-    private suspend fun backUp(quiet: Boolean, askConsent: Boolean) {
-        val token = driveToken(askConsent) { backUpWith(it, quiet = false) } ?: return
-        backUpWith(token, quiet)
+    private suspend fun sync(quiet: Boolean, askConsent: Boolean) {
+        val driveToken = driveToken(askConsent) { syncWith(it, quiet = false) }
+        syncWith(driveToken, quiet)
     }
 
-    private suspend fun backUpWith(token: String, quiet: Boolean) = backingUp.withLock {
+    private suspend fun syncWith(driveToken: String?, quiet: Boolean) = syncing.withLock {
         val start = garments ?: return@withLock
+        // Without a Drive token, keep showing why (for example "Tap Back up now…").
+        val driveIssue = backup as? BackupState.Failed
         backup = BackupState.Running
         try {
-            val deletes = pendingDeletes
-            // The list may change while photos upload, so only the Drive ids and names are copied over.
-            val done = WardrobeBackup(DriveApi(token), store).backUp(start, deletes) { uploaded ->
-                change { current -> withDriveIds(current, uploaded) }
+            val sheetsToken = googleAuth.accessToken() ?: throw SignInNeededException()
+            val tracker = OutfitTracker(SheetsApi(sheetsToken))
+
+            // 1. Kinds and names changed in the sheet.
+            val sheet = tracker.read()
+            val merged = OutfitSync.merge(start, sheet, synced, pendingDeletes)
+            val fromSheet = merged.garments.filter { m -> start.firstOrNull { it.id == m.id }?.let { it.kind != m.kind || it.name != m.name } == true }
+            if (fromSheet.isNotEmpty()) {
+                change { current -> current.map { g -> fromSheet.firstOrNull { it.id == g.id }?.let { g.copy(kind = it.kind, name = it.name) } ?: g } }
             }
-            pendingDeletes = pendingDeletes - deletes.toSet()
-            change { current -> withDriveIds(current, done) }
-            backup = BackupState.Idle
-            if (!quiet) messageChannel.send("Clothes backed up to Google Drive ✓")
+
+            var notDownloaded = merged.toDownload
+            // Only call Drive when there's something to do (always on the first sync, which also
+            // bins the old JSON list).
+            val driveWork = synced.isEmpty() || pendingDeletes.isNotEmpty() || merged.toDownload.isNotEmpty() ||
+                garments.orEmpty().any { it.driveId == null || it.driveName != WardrobeBackup.driveName(it) }
+            if (driveToken != null && driveWork) {
+                val drive = WardrobeBackup(DriveApi(driveToken), store)
+                // 2. Photos added on another phone.
+                val downloaded = drive.download(merged.toDownload)
+                if (downloaded.isNotEmpty()) {
+                    change { current -> current + downloaded.filter { d -> current.none { it.id == d.id } } }
+                    messageChannel.send("Added ${downloaded.size} photos from your Outfit Tracker ✓")
+                }
+                notDownloaded = merged.toDownload.filter { r -> downloaded.none { it.id == r.id } }
+
+                // 3. New photos up to Drive, renamed ones renamed, deleted ones to Drive's bin.
+                val deletes = pendingDeletes
+                val done = drive.backUp(garments.orEmpty(), deletes) { uploaded ->
+                    change { current -> withDriveIds(current, uploaded) }
+                }
+                pendingDeletes = pendingDeletes - deletes.toSet()
+                change { current -> withDriveIds(current, done) }
+            }
+
+            // 4. The list, back to the sheet. Rows from another phone that aren't here yet stay.
+            val list = garments.orEmpty() + notDownloaded
+            if (OutfitSync.rowsDiffer(list, sheet)) tracker.write(list)
+            synced = list.associate { it.id to OutfitSync.key(it) }
+            change { it }
+            backup = if (driveToken == null && driveIssue != null) driveIssue else BackupState.Idle
+            if (!quiet && driveToken != null) messageChannel.send("Clothes backed up and listed in your Outfit Tracker ✓")
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: SheetLayoutException) {
+            backup = BackupState.Failed(e.message.orEmpty())
+        } catch (e: DriveApiException) {
             backup = BackupState.Failed(driveProblem(e))
+        } catch (e: Exception) {
+            backup = BackupState.Failed(friendlyMessage(e, getApplication<Application>().packageName))
         }
     }
 
@@ -232,8 +263,8 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * A Drive access token, or null when Google first needs your OK. With [askConsent], Google's
-     * consent page opens and [next] runs with the token once you allow it; without, the backup
-     * just waits for you to tap Back up now.
+     * consent page opens and [next] runs with the token once you allow it; without, the photos
+     * just wait for you to tap Back up now.
      */
     private suspend fun driveToken(askConsent: Boolean, next: suspend (String) -> Unit): String? {
         return try {
@@ -287,6 +318,6 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
     private suspend fun change(update: (List<Garment>) -> List<Garment>) = saving.withLock {
         val next = update(garments.orEmpty())
         garments = next
-        store.save(next, pendingDeletes)
+        store.save(next, pendingDeletes, synced)
     }
 }

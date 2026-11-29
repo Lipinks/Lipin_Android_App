@@ -809,7 +809,7 @@ fun RoutineForm(
         item {
             Section("🌙", "Night") {
                 Time(RoutineField.SLEEP)
-                // Columns AC ("M") and AD ("SE").
+                // Columns AB ("M") and AC ("SE").
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Toggle(RoutineField.HAPPY, "😃", Modifier.weight(1f))
                     Toggle(RoutineField.SE, "❄️", Modifier.weight(1f))

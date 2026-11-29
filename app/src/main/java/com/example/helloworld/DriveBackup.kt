@@ -128,15 +128,17 @@ class DriveApi(private val token: String) {
 }
 
 /**
- * Backs up the clothes photos and their list to your "Outfits" folder in Google Drive,
- * and brings them back on a new phone. Photos are named like "Shirt - Blue check.webp".
+ * Backs up the clothes photos to your "Outfits" folder in Google Drive, and brings them back on
+ * another phone. Photos are named like "Shirt - Blue check.webp". The list of photos lives in the
+ * Outfit Tracker tab of your sheet ([OutfitTracker]), not in Drive.
  */
 class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore) {
 
     /**
-     * Bins [pendingDeletes], uploads photos that aren't on Drive yet, renames ones whose name
-     * changed, and saves the list. [onProgress] gets the list after each photo, so a
-     * backup that stops halfway doesn't upload the same photos again.
+     * Bins [pendingDeletes], uploads photos that aren't on Drive yet and renames ones whose name
+     * changed. [onProgress] gets the list after each photo, so a backup that stops halfway doesn't
+     * upload the same photos again. Also bins the old "Lipin outfits.json" list, now that the
+     * list is in the sheet.
      */
     suspend fun backUp(
         garments: List<Garment>,
@@ -164,22 +166,19 @@ class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore
             current = current.map { if (it.id == garment.id) updated else it }
             onProgress(current)
         }
-        val list = WardrobeJson.encode(current).toByteArray()
-        val listId = drive.findFile(LIST, folder)
-        if (listId == null) drive.upload(LIST, "application/json", list, folder) else drive.replace(listId, "application/json", list)
+        drive.findFile(OLD_LIST, folder)?.let { drive.trash(it) }
         return current
     }
 
-    /** The garments saved on Drive, with their photos downloaded, or null if there's no backup. */
-    suspend fun restore(): List<Garment>? {
-        val listId = drive.findFolder(FOLDER)?.let { drive.findFile(LIST, it) }
-            ?: drive.findFolder(OLD_FOLDER)?.let { drive.findFile(OLD_LIST, it) }
-            ?: return null
-        val garments = WardrobeJson.decode(String(drive.download(listId))).garments
-        return garments.filter { garment ->
-            val id = garment.driveId ?: return@filter false
+    /** Downloads the photos of [garments] (listed in the sheet by another phone). Returns the ones that arrived. */
+    suspend fun download(garments: List<Garment>): List<Garment> = garments.mapNotNull { garment ->
+        val id = garment.driveId ?: return@mapNotNull null
+        try {
             store.writePhoto(garment.photo, drive.download(id))
-            true
+            garment
+        } catch (e: DriveApiException) {
+            // Gone from Drive: leave it listed, without a photo here.
+            if (e.httpCode == 404) null else throw e
         }
     }
 
@@ -192,9 +191,10 @@ class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore
 
     companion object {
         const val FOLDER = "Outfits"
-        private const val LIST = "Lipin outfits.json"
+
+        /** Where the list used to be kept, before the Outfit Tracker tab. */
+        private const val OLD_LIST = "Lipin outfits.json"
         private const val OLD_FOLDER = "Lipin Wardrobe"
-        private const val OLD_LIST = "outfits.json"
         private const val PHOTO_TYPE = "image/webp"
 
         /** "Shirt - Blue check.webp", or "Photo 1a2b3c4d.webp" until it's sorted. */

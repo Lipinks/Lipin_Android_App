@@ -301,8 +301,8 @@ fun WardrobeScreen(
                 if (wardrobe.loadingHistory) {
                     CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
-                    IconButton(onClick = wardrobe::loadHistory) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Reload what you wore from the sheet", tint = Color.White)
+                    IconButton(onClick = wardrobe::refresh) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Reload what you wore and the Outfit Tracker tab", tint = Color.White)
                     }
                 }
             }
@@ -458,7 +458,7 @@ private fun EmptyWardrobe(restoring: Boolean, onAdd: (GarmentKind) -> Unit, onRe
             )
             KindButtons(onPick = onAdd)
             OutlinedButton(onClick = onRestore, enabled = !restoring) {
-                Text(if (restoring) "Restoring…" else "Restore from Google Drive")
+                Text(if (restoring) "Restoring…" else "Restore from Outfit Tracker")
             }
         }
     }
@@ -481,9 +481,9 @@ private fun BackupCard(wardrobe: WardrobeViewModel) {
             Spacer(Modifier.width(12.dp))
             Text(
                 text = when {
-                    state is BackupState.Running -> "Backing up to Google Drive…"
-                    state is BackupState.Failed -> "Not backed up. ${state.message}"
-                    waiting == 0 -> "All $total photos are backed up to your ${WardrobeBackup.FOLDER} folder in Google Drive."
+                    state is BackupState.Running -> "Syncing with your Outfit Tracker and Google Drive…"
+                    state is BackupState.Failed -> "Not synced. ${state.message}"
+                    waiting == 0 -> "All $total photos are in your ${OutfitTracker.TAB} tab, with the pictures in your ${WardrobeBackup.FOLDER} folder in Google Drive."
                     else -> "$waiting of $total photos are waiting to back up."
                 },
                 style = MaterialTheme.typography.bodyMedium,

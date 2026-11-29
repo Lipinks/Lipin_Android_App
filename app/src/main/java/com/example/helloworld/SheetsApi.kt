@@ -1,5 +1,6 @@
 package com.example.helloworld
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** The Google Sheets API answered with an error, for example 404 when the sheet ID is wrong. */
@@ -24,6 +25,10 @@ class SheetsApi(
     /** Writes several cells in one call. */
     suspend fun batchUpdateValues(body: JSONObject): JSONObject =
         request("POST", "$base/values:batchUpdate", emptyList(), body)
+
+    /** Empties the values of several ranges in one call, leaving formatting alone. */
+    suspend fun batchClearValues(ranges: List<String>): JSONObject =
+        request("POST", "$base/values:batchClear", emptyList(), JSONObject().put("ranges", JSONArray(ranges)))
 
     /** Changes formatting or dropdowns (not values), for example a new row's date format. */
     suspend fun batchUpdate(body: JSONObject): JSONObject =
