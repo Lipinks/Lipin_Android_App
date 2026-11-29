@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
-/** The shirt and pant queues in Daily entry, worked out from the Shirt and Pant columns. */
+/** The clothes queues in Daily entry, worked out from the Shirt, Pant, T-Shirt and Shorts columns. */
 class WardrobeTest {
 
     private fun day(month: Int, dayOfMonth: Int) = LocalDate.of(2026, month, dayOfMonth)
@@ -17,13 +17,18 @@ class WardrobeTest {
     private val greyChinos = Garment("d", "d.webp", GarmentKind.PANT, "Grey chinos", addedAt = 4)
     private val blueJeans = Garment("e", "e.webp", GarmentKind.PANT, "Blue jeans", addedAt = 5)
     private val unsorted = Garment("f", "f.webp", addedAt = 6)
-    private val all = listOf(blueCheck, whiteLinen, greenTee, greyChinos, blueJeans, unsorted)
+    private val orangeTee = Garment("g", "g.webp", GarmentKind.T_SHIRT, "Orange", addedAt = 7)
+    private val blackTee = Garment("h", "h.webp", GarmentKind.T_SHIRT, "Black - ACC", addedAt = 8)
+    private val greyShorts = Garment("i", "i.webp", GarmentKind.SHORTS, "Grey", addedAt = 9)
+    private val all = listOf(blueCheck, whiteLinen, greenTee, greyChinos, blueJeans, unsorted, orangeTee, blackTee, greyShorts)
+
+    private fun worn(shirt: String, pant: String) = Worn(GarmentKind.SHIRT to shirt, GarmentKind.PANT to pant)
 
     private val history = mapOf(
-        day(11, 20) to Worn("White linen", "Blue jeans"),
-        day(11, 24) to Worn("blue check ", "GREY CHINOS"), // matched without case or spaces
-        day(11, 26) to Worn("White linen", "Grey chinos"),
-        day(11, 27) to Worn("", "Blue jeans"),
+        day(11, 20) to worn("White linen", "Blue jeans"),
+        day(11, 24) to worn("blue check ", "GREY CHINOS"), // matched without case or spaces
+        day(11, 26) to worn("White linen", "Grey chinos"),
+        day(11, 27) to worn("", "Blue jeans"),
     )
 
     @Test
@@ -39,9 +44,28 @@ class WardrobeTest {
 
     @Test
     fun wearingAShirtTodayMovesOnlyItToTheEnd() {
-        val worn = history + (day(11, 29) to Worn("Green tee", "Grey chinos"))
+        val worn = history + (day(11, 29) to worn("Green tee", "Grey chinos"))
         assertEquals(listOf("a", "b", "c"), WardrobeQueue.order(all, worn, GarmentKind.SHIRT).map { it.garment.id })
         assertEquals(listOf("e", "d"), WardrobeQueue.order(all, worn, GarmentKind.PANT).map { it.garment.id })
+    }
+
+    @Test
+    fun tShirtsAndShortsHaveTheirOwnQueues() {
+        // A weekend at home: T-shirt and shorts, nothing in Shirt or Pant.
+        val worn = history + (day(11, 28) to Worn(GarmentKind.T_SHIRT to "Orange", GarmentKind.SHORTS to "grey"))
+        assertEquals(listOf("h", "g"), WardrobeQueue.order(all, worn, GarmentKind.T_SHIRT).map { it.garment.id })
+        assertEquals(listOf(day(11, 28)), WardrobeQueue.order(all, worn, GarmentKind.SHORTS).map { it.lastWorn })
+        // The shirt and pant queues don't move.
+        assertEquals(listOf("c", "a", "b"), WardrobeQueue.order(all, worn, GarmentKind.SHIRT).map { it.garment.id })
+        assertEquals("T-Shirt - Orange.webp", WardrobeBackup.driveName(orangeTee))
+    }
+
+    @Test
+    fun aDayWithNoClothesIsEmpty() {
+        assertTrue(Worn(GarmentKind.SHIRT to " ", GarmentKind.SHORTS to "").isEmpty)
+        assertFalse(Worn(GarmentKind.SHORTS to "Grey").isEmpty)
+        assertEquals("Grey", Worn(GarmentKind.SHORTS to " Grey ")[GarmentKind.SHORTS])
+        assertEquals("", Worn(GarmentKind.SHORTS to "Grey")[GarmentKind.SHIRT])
     }
 
     @Test

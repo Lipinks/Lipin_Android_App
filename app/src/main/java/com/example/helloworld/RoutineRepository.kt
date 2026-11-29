@@ -159,16 +159,13 @@ class RoutineRepository(private val api: SheetsApi) {
         return entry
     }
 
-    /** What you wore each 2026 day: Shirt (W) and Pant (X), for the outfit queue. One read. */
+    /** What you wore each 2026 day: Shirt (W), Pant (X), T-Shirt (AE) and Shorts (AF), for the outfit queues. One read. */
     suspend fun loadOutfitHistory(): Map<LocalDate, Worn> {
         val tab = SheetConfig.TAB_NAME
-        val shirt = RoutineField.SHIRT.column
-        val pant = RoutineField.PANT.column
+        val kinds = GarmentKind.entries
         val reply = api.batchGetValues(
-            listOf(
-                "${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A",
-                "${quote(tab)}!$shirt:$shirt", "${quote(tab)}!$pant:$pant",
-            ),
+            listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A") +
+                kinds.map { "${quote(tab)}!${it.field.column}:${it.field.column}" },
             "majorDimension" to "COLUMNS",
             "valueRenderOption" to "UNFORMATTED_VALUE",
             "dateTimeRenderOption" to "SERIAL_NUMBER",
@@ -178,12 +175,11 @@ class RoutineRepository(private val api: SheetsApi) {
 
         fun column(index: Int): JSONArray? = ranges?.optJSONObject(index)?.optJSONArray("values")?.optJSONArray(0)
         val dates = column(1) ?: return emptyMap()
-        val shirts = column(2)
-        val pants = column(3)
+        val columns = kinds.mapIndexed { i, kind -> kind to column(2 + i) }
         return (0 until dates.length()).mapNotNull { row ->
             val date = dateOf(dates.opt(row))?.takeIf { SheetConfig.isInRange(it) } ?: return@mapNotNull null
-            val worn = Worn(shirts?.opt(row)?.toString()?.trim().orEmpty(), pants?.opt(row)?.toString()?.trim().orEmpty())
-            if (worn.shirt.isEmpty() && worn.pant.isEmpty()) null else date to worn
+            val worn = Worn(columns.associate { (kind, cells) -> kind to cells?.opt(row)?.toString().orEmpty() })
+            if (worn.isEmpty) null else date to worn
         }.toMap()
     }
 

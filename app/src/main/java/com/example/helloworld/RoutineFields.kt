@@ -48,7 +48,9 @@ enum class RoutineField(
     REMARKS("Remarks", "AA", "Remarks (if any)", FieldKind.TEXT),
     MOVIES("Movies / Series", "AB", "Movies\\Series", FieldKind.TEXT),
     HAPPY("Happy day", "AC", "M", FieldKind.CHECK),
-    SE("SE day", "AD", "SE", FieldKind.CHECK);
+    SE("SE day", "AD", "SE", FieldKind.CHECK),
+    T_SHIRT("T-Shirt", "AE", "T-Shirt", FieldKind.CHOICE),
+    SHORTS("Shorts", "AF", "Shorts", FieldKind.CHOICE);
 
     /** 0-based column number: A = 0, B = 1, ..., AA = 26. */
     val columnIndex: Int

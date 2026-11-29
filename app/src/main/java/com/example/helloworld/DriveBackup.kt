@@ -128,7 +128,7 @@ class DriveApi(private val token: String) {
 }
 
 /**
- * Backs up the shirt and pant photos and their list to your "Outfits" folder in Google Drive,
+ * Backs up the clothes photos and their list to your "Outfits" folder in Google Drive,
  * and brings them back on a new phone. Photos are named like "Shirt - Blue check.webp".
  */
 class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore) {

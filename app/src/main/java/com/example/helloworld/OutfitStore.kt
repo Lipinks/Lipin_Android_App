@@ -22,7 +22,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Keeps the shirt and pant photos and their list in the app's own storage, so they don't depend on your
+ * Keeps the clothes photos and their list in the app's own storage, so they don't depend on your
  * gallery. Photos are shrunk to at most [MAX_SIDE] pixels and saved as WebP, which keeps
  * transparent backgrounds (cut-outs from Canva) and stays small for the Drive backup.
  */

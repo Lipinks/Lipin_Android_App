@@ -212,8 +212,7 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
         val options = (dayViewModel.day as? DayState.Ready)?.options.orEmpty()
         WardrobeScreen(
             wardrobe = wardrobe,
-            shirtOptions = options[RoutineField.SHIRT].orEmpty(),
-            pantOptions = options[RoutineField.PANT].orEmpty(),
+            options = GarmentKind.entries.associateWith { options[it.field].orEmpty() },
             onClose = { showingWardrobe = false },
         )
         return
@@ -385,10 +384,10 @@ private fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, 
 
     val date = viewModel.date
     val day = viewModel.day
-    // What the sheet says this day's Shirt and Pant are (after loading or saving), for the outfit queue.
+    // What the sheet says this day's clothes are (after loading or saving), for the outfit queues.
     val saved = (day as? DayState.Ready)?.original
     LaunchedEffect(date, saved) {
-        if (saved != null) wardrobe.noteDay(date, saved.text(RoutineField.SHIRT), saved.text(RoutineField.PANT))
+        if (saved != null) wardrobe.noteDay(date, Worn.of(saved))
     }
     val changes = viewModel.changedFields
     val dirty = changes.isNotEmpty()
@@ -492,8 +491,7 @@ private fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, 
                         outfitPicker = {
                             OutfitPicker(
                                 wardrobe = wardrobe,
-                                shirt = viewModel.entry.text(RoutineField.SHIRT),
-                                pant = viewModel.entry.text(RoutineField.PANT),
+                                current = Worn.of(viewModel.entry),
                                 onPick = { garment ->
                                     val kind = garment.kind
                                     if (kind != null) viewModel.update { it.withText(kind.field, garment.name) }
@@ -804,6 +802,8 @@ fun RoutineForm(
                 outfitPicker()
                 Choice(RoutineField.SHIRT)
                 Choice(RoutineField.PANT)
+                Choice(RoutineField.T_SHIRT)
+                Choice(RoutineField.SHORTS)
             }
         }
         item {

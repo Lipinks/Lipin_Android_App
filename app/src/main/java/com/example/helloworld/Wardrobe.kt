@@ -6,26 +6,25 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/** A photo is either a shirt or a pant, matching the Shirt (W) or Pant (X) column. */
+/** What a photo shows, matching its column in the sheet: Shirt (W), Pant (X), T-Shirt (AE) or Shorts (AF). */
 enum class GarmentKind(val field: RoutineField, val label: String, val plural: String, val emoji: String) {
-    SHIRT(RoutineField.SHIRT, "Shirt", "Shirts", "👕"),
-    PANT(RoutineField.PANT, "Pant", "Pants", "👖");
-
-    /** This kind's value in a day's row. */
-    fun of(worn: Worn): String = if (this == SHIRT) worn.shirt else worn.pant
+    SHIRT(RoutineField.SHIRT, "Shirt", "Shirts", "👔"),
+    PANT(RoutineField.PANT, "Pant", "Pants", "👖"),
+    T_SHIRT(RoutineField.T_SHIRT, "T-Shirt", "T-Shirts", "👕"),
+    SHORTS(RoutineField.SHORTS, "Shorts", "Shorts", "🩳"),
 }
 
 /**
- * One clothing photo: a shirt or a pant, named like its choice in your Daily Routines dropdown.
- * Wearing it means that day's Shirt (or Pant) cell holds [name].
+ * One clothing photo: a shirt, pant, T-shirt or shorts, named like its choice in your Daily
+ * Routines dropdown. Wearing it means that day's cell for its kind holds [name].
  */
 data class Garment(
     val id: String,
     /** The photo's file name in the app's wardrobe folder. */
     val photo: String,
-    /** Shirt or pant, or null until you say which. */
+    /** What it is, or null until you say. */
     val kind: GarmentKind? = null,
-    /** Its Shirt or Pant dropdown choice, or "" until you pick it. */
+    /** Its dropdown choice in the sheet, or "" until you pick it. */
     val name: String = "",
     /** The photo's Google Drive file, or null until it's backed up. */
     val driveId: String? = null,
@@ -37,16 +36,29 @@ data class Garment(
     /** Has a kind and a name, so it can be picked and tracked. */
     val isLinked: Boolean get() = kind != null && name.isNotBlank()
 
-    fun wornIn(worn: Worn): Boolean = isLinked && kind != null && kind.of(worn).trim().equals(name.trim(), ignoreCase = true)
+    fun wornIn(worn: Worn): Boolean = isLinked && kind != null && worn[kind].equals(name.trim(), ignoreCase = true)
 }
 
-/** What a day's row says you wore: Shirt (W) and Pant (X). */
-data class Worn(val shirt: String, val pant: String)
+/** What a day's row says you wore, by kind: Shirt (W), Pant (X), T-Shirt (AE) and Shorts (AF). */
+data class Worn(private val names: Map<GarmentKind, String>) {
+    constructor(vararg names: Pair<GarmentKind, String>) : this(names.toMap())
+
+    /** The name in [kind]'s column, trimmed, or "". */
+    operator fun get(kind: GarmentKind): String = names[kind].orEmpty().trim()
+
+    /** Nothing in any of the clothes columns. */
+    val isEmpty: Boolean get() = GarmentKind.entries.all { get(it).isEmpty() }
+
+    companion object {
+        /** The clothes in a day's form or saved row. */
+        fun of(entry: DayEntry) = Worn(GarmentKind.entries.associateWith { entry.text(it.field) })
+    }
+}
 
 /** A garment's place in its queue, with when it was last worn and how often this year. */
 data class QueuedGarment(val garment: Garment, val lastWorn: LocalDate?, val timesWorn: Int)
 
-/** Like your Canva board: worn longest ago first, today's at the end. One queue per kind. */
+/** Like your Canva board: worn longest ago first, today's at the end. One queue per kind (shirts, pants, …). */
 object WardrobeQueue {
 
     /**

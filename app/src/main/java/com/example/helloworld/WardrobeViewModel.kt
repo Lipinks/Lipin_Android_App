@@ -29,16 +29,16 @@ sealed interface BackupState {
 }
 
 /**
- * Your shirt and pant photos: kept on the phone, backed up to Google Drive, and queued by when
- * you last wore each one (from the Shirt and Pant columns of your Daily Routines sheet).
+ * Your clothes photos (shirts, pants, T-shirts, shorts): kept on the phone, backed up to Google
+ * Drive, and queued by when you last wore each one (from those columns of your Daily Routines sheet).
  */
 class WardrobeViewModel(application: Application) : AndroidViewModel(application) {
 
-    /** Every shirt and pant photo, or null until the saved list is read. */
+    /** Every clothes photo, or null until the saved list is read. */
     var garments by mutableStateOf<List<Garment>?>(null)
         private set
 
-    /** Shirt and Pant per day, from the sheet plus days saved since. */
+    /** What you wore each day, from the sheet plus days saved since. */
     var history by mutableStateOf<Map<LocalDate, Worn>>(emptyMap())
         private set
     var historyError by mutableStateOf<String?>(null)
@@ -70,7 +70,7 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
     /** Photos that aren't on Drive yet. */
     val waitingForBackup: Int get() = garments.orEmpty().count { it.driveId == null }
 
-    /** The linked shirts (or pants), worn longest ago first. */
+    /** The named photos of [kind], worn longest ago first. */
     fun queue(kind: GarmentKind): List<QueuedGarment> = WardrobeQueue.order(garments.orEmpty(), history, kind)
 
     fun photoFile(garment: Garment) = store.photoFile(garment.photo)
@@ -88,7 +88,7 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Reads every day's Shirt and Pant from the sheet. */
+    /** Reads every day's clothes from the sheet. */
     fun loadHistory() {
         if (loadingHistory) return
         loadingHistory = true
@@ -107,13 +107,12 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Daily entry loaded or saved [date]: its Shirt and Pant are what the sheet has now. */
-    fun noteDay(date: LocalDate, shirt: String, pant: String) {
-        val worn = Worn(shirt.trim(), pant.trim())
-        history = if (worn.shirt.isEmpty() && worn.pant.isEmpty()) history - date else history + (date to worn)
+    /** Daily entry loaded or saved [date]: [worn] is what the sheet has for it now. */
+    fun noteDay(date: LocalDate, worn: Worn) {
+        history = if (worn.isEmpty) history - date else history + (date to worn)
     }
 
-    /** Adds picked photos as new shirts (or pants), in the order picked, then backs them up. */
+    /** Adds picked photos as [kind], in the order picked, then backs them up. */
     fun addPhotos(uris: List<Uri>, kind: GarmentKind) {
         if (uris.isEmpty()) return
         importing = true
@@ -126,10 +125,9 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
                     change { it + Garment(id = UUID.randomUUID().toString(), photo = photo, kind = kind, addedAt = start + i) }
                     added++
                 }
-                val what = kind.label.lowercase()
                 messageChannel.send(
-                    if (added == 1) "Added 1 $what. Tap it to pick its name from your sheet."
-                    else "Added $added ${kind.plural.lowercase()}. Tap each one to pick its $what name from your sheet."
+                    if (added == 1) "Added 1 photo to ${kind.plural}. Tap it to pick its name from your sheet."
+                    else "Added $added photos to ${kind.plural}. Tap each one to pick its name from your sheet."
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -145,7 +143,7 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Sets whether a photo is a shirt or a pant, and its name from the sheet's dropdown. */
+    /** Sets what a photo is (shirt, pant, …) and its name from the sheet's dropdown. */
     fun link(id: String, kind: GarmentKind, name: String) {
         viewModelScope.launch {
             change { list -> list.map { if (it.id == id) it.copy(kind = kind, name = name.trim()) else it } }
