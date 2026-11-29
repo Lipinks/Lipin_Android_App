@@ -208,13 +208,12 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
 
             // 1. Kinds and names changed in the sheet.
             val sheet = tracker.read()
-            val merged = OutfitSync.merge(start, sheet, synced, pendingDeletes)
+            val merged = OutfitSync.merge(start, sheet.rows, synced, pendingDeletes)
             val fromSheet = merged.garments.filter { m -> start.firstOrNull { it.id == m.id }?.let { it.kind != m.kind || it.name != m.name } == true }
             if (fromSheet.isNotEmpty()) {
                 change { current -> current.map { g -> fromSheet.firstOrNull { it.id == g.id }?.let { g.copy(kind = it.kind, name = it.name) } ?: g } }
             }
 
-            var notDownloaded = merged.toDownload
             // Only call Drive when there's something to do (always on the first sync, which also
             // bins the old JSON list).
             val driveWork = synced.isEmpty() || pendingDeletes.isNotEmpty() || merged.toDownload.isNotEmpty() ||
@@ -227,7 +226,6 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
                     change { current -> current + downloaded.filter { d -> current.none { it.id == d.id } } }
                     messageChannel.send("Added ${downloaded.size} photos from your Outfit Tracker ✓")
                 }
-                notDownloaded = merged.toDownload.filter { r -> downloaded.none { it.id == r.id } }
 
                 // 3. New photos up to Drive, renamed ones renamed, deleted ones to Drive's bin.
                 val deletes = pendingDeletes
@@ -238,10 +236,11 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
                 change { current -> withDriveIds(current, done) }
             }
 
-            // 4. The list, back to the sheet. Rows from another phone that aren't here yet stay.
-            val list = garments.orEmpty() + notDownloaded
-            if (OutfitSync.rowsDiffer(list, sheet)) tracker.write(list)
-            synced = list.associate { it.id to OutfitSync.key(it) }
+            // 4. The list, back to the sheet, each row with its own columns (Brand, Color …). Rows
+            // from another phone that aren't here yet, and rows typed without a photo, stay.
+            val list = OutfitSync.rowsToWrite(garments.orEmpty(), sheet.rows, merged.keep)
+            if (OutfitSync.rowsDiffer(list, sheet.rows)) tracker.write(list, sheet.width)
+            synced = list.filter { it.hasId }.associate { it.garment.id to OutfitSync.key(it.garment) }
             change { it }
             backup = if (driveToken == null && driveIssue != null) driveIssue else BackupState.Idle
             if (!quiet && driveToken != null) messageChannel.send("Clothes backed up and listed in your Outfit Tracker ✓")
