@@ -14,6 +14,7 @@ import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,8 +25,12 @@ import androidx.fragment.app.FragmentActivity
 /**
  * The app's single screen. It asks for your fingerprint when the app opens, and again when
  * you come back after more than a minute away. Your phone's PIN or pattern works as a backup.
+ * Settings can turn this off.
  */
 class MainActivity : FragmentActivity() {
+
+    /** Fingerprint unlock is on (the Settings switch). */
+    private var lockEnabled by mutableStateOf(true)
 
     private var unlocked by mutableStateOf(false)
     /** The app content is only created after the first unlock, so nothing loads behind the lock. */
@@ -40,11 +45,22 @@ class MainActivity : FragmentActivity() {
 
     private lateinit var prompt: BiometricPrompt
 
+    /** Asks for your fingerprint before Settings turns the lock off. */
+    private lateinit var confirmPrompt: BiometricPrompt
+    private var onConfirmDone: ((String?) -> Unit)? = null
+
+    private val lockSettings = object : AppLockSettings {
+        override val enabled: Boolean get() = lockEnabled
+        override fun change(enabled: Boolean, onDone: (String?) -> Unit) = changeLock(enabled, onDone)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Draw behind the status bar, with white status-bar icons over the coloured header.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        unlocked = savedInstanceState?.getBoolean(KEY_UNLOCKED) == true // stays unlocked on rotation
+        lockEnabled = AppSettings.isLockEnabled(this)
+        // Stays unlocked on rotation, and always when the lock is off.
+        unlocked = !lockEnabled || savedInstanceState?.getBoolean(KEY_UNLOCKED) == true
         everUnlocked = unlocked
         promptOnResume = !unlocked
 
@@ -65,10 +81,28 @@ class MainActivity : FragmentActivity() {
             }
         })
 
+        confirmPrompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                saveLockEnabled(false)
+                finishConfirm("Fingerprint unlock is off. Lipin opens without asking.")
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                finishConfirm(
+                    when (errorCode) {
+                        BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED -> null
+                        else -> "Fingerprint unlock is still on. $errString"
+                    }
+                )
+            }
+        })
+
         setContent {
             RoutineTheme {
                 Box(Modifier.fillMaxSize()) {
-                    if (everUnlocked) RoutineApp()
+                    if (everUnlocked) {
+                        CompositionLocalProvider(LocalAppLock provides lockSettings) { RoutineApp() }
+                    }
                     if (!unlocked) {
                         LockScreen(
                             message = lockMessage,
@@ -99,7 +133,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         val away = if (backgroundedAt == 0L) 0L else SystemClock.elapsedRealtime() - backgroundedAt
         backgroundedAt = 0L
-        if (unlocked && away > RELOCK_AFTER_MS) {
+        if (lockEnabled && unlocked && away > RELOCK_AFTER_MS) {
             unlocked = false
             promptOnResume = true
         }
@@ -114,15 +148,52 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun authenticate() {
-        if (prompting || unlocked) return
-        // Fingerprint, with the phone's PIN/pattern as a backup. Older Android versions need the
-        // "weak" biometric class for that combination.
-        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    /** Fingerprint, with the phone's PIN/pattern as a backup. Older Android versions need the "weak" class for that. */
+    private val authenticators: Int
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             BIOMETRIC_STRONG or DEVICE_CREDENTIAL
         } else {
             BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         }
+
+    /** The Settings switch. Turning the lock on is instant; turning it off needs your fingerprint first. */
+    private fun changeLock(enabled: Boolean, onDone: (String?) -> Unit) {
+        if (enabled) {
+            saveLockEnabled(true)
+            onDone("Fingerprint unlock is on. Lipin will ask next time you open it.")
+            return
+        }
+        if (onConfirmDone != null) return // already asking
+        if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            // Nothing to confirm with: the phone has no fingerprint or screen lock.
+            saveLockEnabled(false)
+            onDone("Fingerprint unlock is off. Lipin opens without asking.")
+            return
+        }
+        onConfirmDone = onDone
+        confirmPrompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Turn off fingerprint unlock")
+                .setSubtitle("Confirm it's you")
+                .setAllowedAuthenticators(authenticators)
+                .build()
+        )
+    }
+
+    private fun saveLockEnabled(enabled: Boolean) {
+        AppSettings.setLockEnabled(this, enabled)
+        lockEnabled = enabled
+    }
+
+    private fun finishConfirm(message: String?) {
+        val done = onConfirmDone
+        onConfirmDone = null
+        done?.invoke(message)
+    }
+
+    private fun authenticate() {
+        if (prompting || unlocked) return
+        val authenticators = authenticators
         when (BiometricManager.from(this).canAuthenticate(authenticators)) {
             BiometricManager.BIOMETRIC_SUCCESS -> Unit
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED,

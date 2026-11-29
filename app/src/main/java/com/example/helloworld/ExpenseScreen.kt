@@ -71,16 +71,16 @@ private val ENTRY_TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 private val DAY_HEADING = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
 private val FORM_DATE = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
 
-/** The Expenses tab: your entries (add and edit) and their analytics. */
+/** Expenses: your entries (add and edit), or their analytics, as picked in the bottom bar. */
 @Composable
-fun ExpensesScreen(viewModel: ExpenseViewModel) {
+fun ExpensesScreen(viewModel: ExpenseViewModel, view: ExpenseView) {
     // One snackbar for both the list and the form, so "Added ✓" isn't lost when the form closes.
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
 
     val data = (viewModel.state as? ExpenseState.Ready)?.data
     val draft = viewModel.draft
-    if (draft != null && data != null) {
+    if (view == ExpenseView.ENTRIES && draft != null && data != null) {
         BackHandler { viewModel.closeEditor() }
         ExpenseEditor(
             draft = draft,
@@ -107,14 +107,13 @@ fun ExpensesScreen(viewModel: ExpenseViewModel) {
     Scaffold(
         topBar = {
             ExpenseHeader(
-                view = viewModel.view,
+                view = view,
                 refreshing = viewModel.refreshing,
-                onViewChange = viewModel::selectView,
                 onRefresh = viewModel::reload,
             )
         },
         floatingActionButton = {
-            if (data != null && viewModel.view == ExpenseView.ENTRIES) {
+            if (data != null && view == ExpenseView.ENTRIES) {
                 ExtendedFloatingActionButton(
                     onClick = viewModel::startAdding,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -142,7 +141,7 @@ fun ExpensesScreen(viewModel: ExpenseViewModel) {
                     onAction = viewModel::reload,
                     modifier = Modifier.align(Alignment.Center),
                 )
-                is ExpenseState.Ready -> when (viewModel.view) {
+                is ExpenseState.Ready -> when (view) {
                     ExpenseView.ENTRIES -> ExpenseEntries(
                         data = state.data,
                         month = viewModel.month,
@@ -170,7 +169,6 @@ fun ExpensesScreen(viewModel: ExpenseViewModel) {
 private fun ExpenseHeader(
     view: ExpenseView,
     refreshing: Boolean,
-    onViewChange: (ExpenseView) -> Unit,
     onRefresh: () -> Unit,
 ) {
     Column(
@@ -189,7 +187,8 @@ private fun ExpenseHeader(
                     color = Color.White,
                 )
                 Text(
-                    text = "From your ${ExpenseConfig.TAB_NAME} tab",
+                    text = if (view == ExpenseView.ANALYTICS) "Analytics · from your ${ExpenseConfig.TAB_NAME} tab"
+                    else "From your ${ExpenseConfig.TAB_NAME} tab",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.85f),
                 )
@@ -206,49 +205,6 @@ private fun ExpenseHeader(
                 IconButton(onClick = onRefresh) {
                     Icon(Icons.Default.Refresh, contentDescription = "Reload from sheet", tint = Color.White)
                 }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        HeaderSwitch(
-            options = listOf(ExpenseView.ENTRIES to "📒  Entries", ExpenseView.ANALYTICS to "📊  Analytics"),
-            selected = view,
-            onSelect = onViewChange,
-            modifier = Modifier.padding(end = 16.dp).fillMaxWidth(),
-        )
-    }
-}
-
-/** A two-way pill switch for the coloured headers, like Entries | Analytics. */
-@Composable
-internal fun <T> HeaderSwitch(
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.15f))
-            .padding(4.dp),
-    ) {
-        options.forEach { (option, label) ->
-            val isSelected = option == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(if (isSelected) Color.White else Color.Transparent)
-                    .clickable { onSelect(option) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isSelected) HeaderGradient.first() else Color.White,
-                )
             }
         }
     }

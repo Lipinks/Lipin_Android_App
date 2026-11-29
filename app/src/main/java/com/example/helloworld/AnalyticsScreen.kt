@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,6 +143,8 @@ private fun AnalyticsHeader(refreshing: Boolean, onRefresh: () -> Unit) {
 private fun AnalyticsContent(stats: MonthStats, error: String?, onMonthSelected: (YearMonth) -> Unit) {
     val monthName = stats.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
     val sides = Modifier.padding(horizontal = 16.dp)
+    // Swiping sideways on a monthly chart or the calendar shows the month before or after.
+    val swipeMonth = sides.swipeMonths(stats.month, onMonthSelected)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
@@ -161,8 +164,8 @@ private fun AnalyticsContent(stats: MonthStats, error: String?, onMonthSelected:
             }
         }
         item { StatTiles(stats = stats, modifier = sides) }
-        item { ChartCard("⏰", "Wake-up time", stats.wakeUp, stats.month, ChartKind.BARS, WAKE_UP_COLOR, sides) }
-        item { ChartCard("🌙", "Sleep time", stats.sleep, stats.month, ChartKind.BARS, SLEEP_COLOR, sides) }
+        item { ChartCard("⏰", "Wake-up time", stats.wakeUp, stats.month, ChartKind.BARS, WAKE_UP_COLOR, swipeMonth) }
+        item { ChartCard("🌙", "Sleep time", stats.sleep, stats.month, ChartKind.BARS, SLEEP_COLOR, swipeMonth) }
         item {
             ChartCard(
                 emoji = "🛌",
@@ -171,15 +174,15 @@ private fun AnalyticsContent(stats: MonthStats, error: String?, onMonthSelected:
                 month = stats.month,
                 kind = ChartKind.BARS,
                 color = SLEEP_HOURS_COLOR,
-                modifier = sides,
+                modifier = swipeMonth,
                 axisLabel = ::formatHoursAxis,
                 valueLabel = ::formatDuration,
             )
         }
-        item { ChartCard("🏢", "Office check-in", stats.officeIn, stats.month, ChartKind.BARS, OFFICE_IN_COLOR, sides) }
-        item { ChartCard("🏠", "Office check-out", stats.officeOut, stats.month, ChartKind.BARS, OFFICE_OUT_COLOR, sides) }
+        item { ChartCard("🏢", "Office check-in", stats.officeIn, stats.month, ChartKind.BARS, OFFICE_IN_COLOR, swipeMonth) }
+        item { ChartCard("🏠", "Office check-out", stats.officeOut, stats.month, ChartKind.BARS, OFFICE_OUT_COLOR, swipeMonth) }
         item { HappyCard(stats = stats, monthName = monthName, modifier = sides) }
-        item { HappyCalendar(stats = stats, monthName = monthName, today = SheetConfig.logicalToday(), modifier = sides) }
+        item { HappyCalendar(stats = stats, monthName = monthName, today = SheetConfig.logicalToday(), modifier = swipeMonth) }
         item { SeCard(stats = stats, monthName = monthName, modifier = sides) }
     }
 }
@@ -346,6 +349,8 @@ private fun SeCard(stats: MonthStats, monthName: String, modifier: Modifier = Mo
 fun MonthPicker(selected: YearMonth, onSelect: (YearMonth) -> Unit) {
     val months = remember { (1..12).map { YearMonth.of(SheetConfig.FIRST_DAY.year, it) } }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selected.monthValue - 2).coerceAtLeast(0))
+    // Keep the chosen month in view when it changes by swiping a chart.
+    LaunchedEffect(selected) { listState.animateScrollToItem((selected.monthValue - 2).coerceAtLeast(0)) }
     LazyRow(
         state = listState,
         contentPadding = PaddingValues(horizontal = 16.dp),

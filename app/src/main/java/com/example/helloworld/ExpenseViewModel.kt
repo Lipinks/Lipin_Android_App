@@ -30,8 +30,6 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         private set
     var month by mutableStateOf(YearMonth.from(SheetConfig.clamp(LocalDate.now())))
         private set
-    var view by mutableStateOf(ExpenseView.ENTRIES)
-        private set
 
     /** Like the "Add Family" box in your Analytics tab: off leaves family expenses out of totals. */
     var includeFamily by mutableStateOf(false)
@@ -88,7 +86,6 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectMonth(newMonth: YearMonth) { month = newMonth }
-    fun selectView(newView: ExpenseView) { view = newView }
     fun changeIncludeFamily(include: Boolean) { includeFamily = include }
     fun changeWholeYear(year: Boolean) { wholeYear = year }
 

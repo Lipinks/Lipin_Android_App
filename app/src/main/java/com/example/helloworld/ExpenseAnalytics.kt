@@ -85,7 +85,10 @@ class ExpenseStats(data: ExpenseData, val month: YearMonth, includeFamily: Boole
             .toList()
     }
 
-    private val scoped = all.filter { it.countsAsExpense(includeFamily) && (wholeYear || inMonth(it)) }
+    /** What the breakdowns show: expenses only, without income categories like Rewards/Interests. */
+    private val scoped = all.filter {
+        it.countsAsExpense(includeFamily) && !isIncomeCategory(it.category) && (wholeYear || inMonth(it))
+    }
     val scopeTotal: Double = scoped.sumOf { it.amount }
     val byCategory: List<Share> = shares(scoped) { it.category }
     val byMode: List<Share> = shares(scoped) { it.mode }
@@ -115,6 +118,10 @@ fun ExpenseAnalytics(
     val scopeName = if (wholeYear) "2026" else monthName
     val sides = Modifier.padding(horizontal = 16.dp)
     var series by remember { mutableStateOf(MonthlySeries.EXPENSE) }
+    // Swiping sideways on a monthly card shows the month before or after. The breakdowns only
+    // follow the month when they're showing one month.
+    val swipeMonth = sides.swipeMonths(month, onMonthSelected)
+    val swipeBreakdown = sides.swipeMonths(month, onMonthSelected, enabled = !wholeYear)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -151,7 +158,7 @@ fun ExpenseAnalytics(
         }
 
         item {
-            AnalyticsCard("🗓️", "$monthName at a glance", sides) {
+            AnalyticsCard("🗓️", "$monthName at a glance", swipeMonth) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     MoneyTile("Income", stats.monthIncome, INCOME_GREEN, Modifier.weight(1f))
                     MoneyTile("Expense", stats.monthExpense, EXPENSE_RED, Modifier.weight(1f))
@@ -167,7 +174,7 @@ fun ExpenseAnalytics(
         }
 
         item {
-            AnalyticsCard("📈", "Month by month", sides) {
+            AnalyticsCard("📈", "Month by month", swipeMonth) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = series == MonthlySeries.EXPENSE,
@@ -199,7 +206,7 @@ fun ExpenseAnalytics(
         }
 
         item {
-            AnalyticsCard("🍩", "Where it went · $scopeName", sides) {
+            AnalyticsCard("🍩", "Where it went · $scopeName", swipeBreakdown) {
                 if (stats.byCategory.isEmpty()) {
                     EmptyNote("No expenses for $scopeName.")
                 } else {
@@ -224,7 +231,7 @@ fun ExpenseAnalytics(
         }
 
         item {
-            AnalyticsCard("💳", "How you paid · $scopeName", sides) {
+            AnalyticsCard("💳", "How you paid · $scopeName", swipeBreakdown) {
                 if (stats.byMode.isEmpty()) {
                     EmptyNote("No expenses for $scopeName.")
                 } else {

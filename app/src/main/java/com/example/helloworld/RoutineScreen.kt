@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -132,63 +133,103 @@ fun RoutineApp(viewModel: RoutineViewModel = viewModel()) {
     }
 }
 
-private enum class AppTab(val emoji: String, val label: String) {
-    DAILY_ENTRY("✏️", "Daily entry"),
-    ANALYTICS("📊", "Analytics"),
+/** The three modules in the bottom bar. */
+private enum class Module(val emoji: String, val label: String) {
+    ROUTINES("✏️", "Routines"),
     EXPENSES("💸", "Expenses"),
     TASKS("🗂️", "Tasks"),
 }
 
-/** The four tabs, side by side: swipe between them or tap the bar at the bottom. */
+/** Every page, in swipe order: each module's own page, then its analytics. */
+private enum class Page(val module: Module, val isAnalytics: Boolean) {
+    DAILY_ENTRY(Module.ROUTINES, false),
+    ROUTINE_ANALYTICS(Module.ROUTINES, true),
+    EXPENSE_ENTRIES(Module.EXPENSES, false),
+    EXPENSE_ANALYTICS(Module.EXPENSES, true),
+    TASK_DAY(Module.TASKS, false),
+    TASK_ANALYTICS(Module.TASKS, true);
+
+    companion object {
+        fun of(module: Module, analytics: Boolean): Page = entries.first { it.module == module && it.isAnalytics == analytics }
+    }
+}
+
+/**
+ * The signed-in app: Routines, Expenses and Tasks in the bottom bar, with the open module's 📊
+ * Analytics next to it. Swipe between all six pages, or tap the bar. ⚙️ on Daily entry opens Settings.
+ */
 @Composable
 private fun SignedInApp(dayViewModel: RoutineViewModel) {
     val analyticsViewModel = viewModel<AnalyticsViewModel>()
     val expenseViewModel = viewModel<ExpenseViewModel>()
     val taskViewModel = viewModel<TaskViewModel>()
-    val pager = rememberPagerState { AppTab.entries.size }
+    val pager = rememberPagerState { Page.entries.size }
     val scope = rememberCoroutineScope()
-    val currentTab = AppTab.entries[pager.currentPage]
+    val currentPage = Page.entries[pager.currentPage]
+    var showingSettings by rememberSaveable { mutableStateOf(false) }
+    // The module whose data was last fetched, so moving between its two pages doesn't fetch again.
+    var loadedModule by remember { mutableStateOf<Module?>(null) }
 
-    // The expense form covers the whole screen: no tab bar and no swiping while it's open.
+    fun showPage(page: Page) {
+        scope.launch {
+            // The page next door slides in; farther ones switch straight away.
+            if (abs(page.ordinal - pager.currentPage) == 1) pager.animateScrollToPage(page.ordinal)
+            else pager.scrollToPage(page.ordinal)
+        }
+    }
+
+    if (showingSettings) {
+        BackHandler { showingSettings = false }
+        SettingsScreen(onClose = { showingSettings = false })
+        return
+    }
+
+    // The expense form covers the whole screen: no bottom bar and no swiping while it's open.
     val editingExpense = expenseViewModel.draft != null && expenseViewModel.state is ExpenseState.Ready
 
-    fun showTab(tab: AppTab) {
-        scope.launch {
-            // The tab next door slides in; farther ones switch straight away, without loading the tabs in between.
-            if (abs(tab.ordinal - pager.currentPage) == 1) pager.animateScrollToPage(tab.ordinal)
-            else pager.scrollToPage(tab.ordinal)
-        }
-    }
-
-    // Each tab fetches fresh data when you land on it, not while it slides past.
+    // Fetch fresh data when you land on a page, not while it slides past.
     LaunchedEffect(pager.settledPage) {
-        when (AppTab.entries[pager.settledPage]) {
-            AppTab.DAILY_ENTRY -> Unit
-            AppTab.ANALYTICS -> analyticsViewModel.reload()
-            AppTab.EXPENSES -> expenseViewModel.reload()
-            AppTab.TASKS -> taskViewModel.reload()
+        val page = Page.entries[pager.settledPage]
+        when (page.module) {
+            Module.ROUTINES -> if (page.isAnalytics) analyticsViewModel.reload()
+            Module.EXPENSES -> if (loadedModule != Module.EXPENSES) expenseViewModel.reload()
+            Module.TASKS -> if (loadedModule != Module.TASKS) taskViewModel.reload()
         }
+        loadedModule = page.module
     }
 
-    // Back from another tab goes to Daily entry.
-    BackHandler(enabled = currentTab != AppTab.DAILY_ENTRY) { showTab(AppTab.DAILY_ENTRY) }
+    // Back: from analytics to its module, then from any module to Daily entry.
+    BackHandler(enabled = currentPage != Page.DAILY_ENTRY) {
+        showPage(if (currentPage.isAnalytics) Page.of(currentPage.module, analytics = false) else Page.DAILY_ENTRY)
+    }
 
     Scaffold(
         bottomBar = {
             if (!editingExpense) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    AppTab.entries.forEach { tab ->
+                    Module.entries.forEach { module ->
+                        val main = Page.of(module, analytics = false)
                         NavigationBarItem(
-                            selected = currentTab == tab,
-                            onClick = { showTab(tab) },
-                            icon = { Text(tab.emoji, fontSize = 20.sp) },
-                            label = { Text(tab.label) },
+                            selected = currentPage == main,
+                            onClick = { showPage(main) },
+                            icon = { Text(module.emoji, fontSize = 20.sp) },
+                            label = { Text(module.label) },
                         )
+                        // Only the open module shows its Analytics, right next to it.
+                        if (module == currentPage.module) {
+                            val analytics = Page.of(module, analytics = true)
+                            NavigationBarItem(
+                                selected = currentPage == analytics,
+                                onClick = { showPage(analytics) },
+                                icon = { Text("📊", fontSize = 20.sp) },
+                                label = { Text("Analytics") },
+                            )
+                        }
                     }
                 }
             }
         },
-        // Each tab draws its own coloured header under the status bar.
+        // Each page draws its own coloured header under the status bar.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
@@ -199,12 +240,14 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
                 .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding),
-        ) { page ->
-            when (AppTab.entries[page]) {
-                AppTab.DAILY_ENTRY -> DayScreen(dayViewModel)
-                AppTab.ANALYTICS -> AnalyticsScreen(analyticsViewModel)
-                AppTab.EXPENSES -> ExpensesScreen(expenseViewModel)
-                AppTab.TASKS -> TasksScreen(taskViewModel)
+        ) { index ->
+            when (Page.entries[index]) {
+                Page.DAILY_ENTRY -> DayScreen(dayViewModel, onOpenSettings = { showingSettings = true })
+                Page.ROUTINE_ANALYTICS -> AnalyticsScreen(analyticsViewModel)
+                Page.EXPENSE_ENTRIES -> ExpensesScreen(expenseViewModel, ExpenseView.ENTRIES)
+                Page.EXPENSE_ANALYTICS -> ExpensesScreen(expenseViewModel, ExpenseView.ANALYTICS)
+                Page.TASK_DAY -> TasksScreen(taskViewModel, TaskView.DAY)
+                Page.TASK_ANALYTICS -> TasksScreen(taskViewModel, TaskView.ANALYTICS)
             }
         }
     }
@@ -272,7 +315,7 @@ fun WelcomeScreen(message: String?, onSignIn: () -> Unit) {
 }
 
 @Composable
-private fun DayScreen(viewModel: RoutineViewModel) {
+private fun DayScreen(viewModel: RoutineViewModel, onOpenSettings: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -304,6 +347,7 @@ private fun DayScreen(viewModel: RoutineViewModel) {
                 onPrevious = { guarded(viewModel::showPreviousDay) },
                 onNext = { guarded(viewModel::showNextDay) },
                 onRefresh = { guarded(viewModel::refresh) },
+                onOpenSettings = onOpenSettings,
             )
         },
         floatingActionButton = {
@@ -482,6 +526,7 @@ private fun DayHeader(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -501,10 +546,15 @@ private fun DayHeader(
                         tint = Color.White.copy(alpha = if (canGoBack) 1f else 0.35f),
                     )
                 }
-                // Tap the day and date to open the calendar.
+                // Tap the day and date to open the calendar; swipe them for the day before or after.
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .swipeSideways(
+                            enabled = enabled,
+                            onPrevious = { if (canGoBack) onPrevious() },
+                            onNext = { if (canGoForward) onNext() },
+                        )
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(enabled = enabled, onClickLabel = "Pick a date", onClick = onPickDate)
                         .padding(vertical = 4.dp),
@@ -560,6 +610,9 @@ private fun DayHeader(
                 ProgressBadge(filled = filled, total = total)
                 IconButton(onClick = onRefresh, enabled = enabled) {
                     Icon(Icons.Default.Refresh, "Reload from sheet", tint = Color.White)
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Default.Settings, "Settings", tint = Color.White)
                 }
             }
         }

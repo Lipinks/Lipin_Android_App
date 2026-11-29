@@ -71,7 +71,7 @@ private val CHIP_TEXT = Color(0xFF1F2937)
 
 /** The Tasks tab: what you did at the office each day, and which task it belonged to. */
 @Composable
-fun TasksScreen(viewModel: TaskViewModel) {
+fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -86,8 +86,7 @@ fun TasksScreen(viewModel: TaskViewModel) {
     Scaffold(
         topBar = {
             TaskHeader(
-                view = viewModel.view,
-                onViewChange = viewModel::selectView,
+                view = view,
                 date = date,
                 enabled = !busy,
                 refreshing = viewModel.refreshing,
@@ -98,7 +97,7 @@ fun TasksScreen(viewModel: TaskViewModel) {
             )
         },
         floatingActionButton = {
-            if (viewModel.view == TaskView.DAY && (viewModel.canSave || viewModel.saving)) {
+            if (view == TaskView.DAY && (viewModel.canSave || viewModel.saving)) {
                 ExtendedFloatingActionButton(
                     onClick = viewModel::save,
                     icon = {
@@ -132,7 +131,7 @@ fun TasksScreen(viewModel: TaskViewModel) {
                     onAction = viewModel::reload,
                     modifier = Modifier.align(Alignment.Center),
                 )
-                is TaskState.Ready -> if (viewModel.view == TaskView.ANALYTICS) {
+                is TaskState.Ready -> if (view == TaskView.ANALYTICS) {
                     TaskAnalytics(
                         data = state.data,
                         month = viewModel.analyticsMonth,
@@ -215,7 +214,6 @@ fun TasksScreen(viewModel: TaskViewModel) {
 @Composable
 private fun TaskHeader(
     view: TaskView,
-    onViewChange: (TaskView) -> Unit,
     date: LocalDate,
     enabled: Boolean,
     refreshing: Boolean,
@@ -238,9 +236,15 @@ private fun TaskHeader(
                 IconButton(onClick = onPrevious, enabled = canGoBack) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day", tint = Color.White.copy(alpha = if (canGoBack) 1f else 0.35f))
                 }
+                // Tap the date to open the calendar; swipe it for the day before or after.
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .swipeSideways(
+                            enabled = enabled,
+                            onPrevious = { if (canGoBack) onPrevious() },
+                            onNext = { if (canGoForward) onNext() },
+                        )
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(enabled = enabled, onClickLabel = "Pick a date", onClick = onPickDate)
                         .padding(vertical = 4.dp),
@@ -265,15 +269,7 @@ private fun TaskHeader(
                 Text("Days spent on each task", style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f))
             }
         }
-        Spacer(Modifier.height(8.dp))
-        // Day | Analytics switch, and reload.
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            HeaderSwitch(
-                options = listOf(TaskView.DAY to "📝  Day", TaskView.ANALYTICS to "📊  Analytics"),
-                selected = view,
-                onSelect = onViewChange,
-                modifier = Modifier.weight(1f),
-            )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (refreshing) {
                 CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = Color.White, strokeWidth = 2.dp)
             } else {

@@ -52,15 +52,10 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     var error by mutableStateOf<String?>(null)
         private set
 
-    /** The day form or the days-per-task analytics. */
-    var view by mutableStateOf(TaskView.DAY)
-        private set
-
     /** The month the analytics show, or null for the whole year. */
     var analyticsMonth by mutableStateOf<YearMonth?>(null)
         private set
 
-    fun selectView(newView: TaskView) { view = newView }
     fun selectAnalyticsMonth(month: YearMonth?) { analyticsMonth = month }
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)

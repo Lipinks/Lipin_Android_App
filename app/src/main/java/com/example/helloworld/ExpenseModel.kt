@@ -159,6 +159,13 @@ fun categoryEmoji(category: String): String = when (category.trim().lowercase())
     else -> "💸"
 }
 
+/**
+ * Categories that are income, not spending, such as "Rewards/Interests/Investments". They're
+ * left out of the expense breakdowns even when the amount is in the Expense column.
+ */
+fun isIncomeCategory(category: String): Boolean =
+    category.trim().lowercase().let { "reward" in it || "interest" in it }
+
 val INCOME_GREEN = Color(0xFF16A34A)
 val EXPENSE_RED = Color(0xFFE11D48)
 
