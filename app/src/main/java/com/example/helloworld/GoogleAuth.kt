@@ -30,6 +30,14 @@ class GoogleAuth(context: Context) {
         )
         .build()
 
+    /**
+     * Google Drive access for the outfit photo backup, asked for when first needed. drive.file
+     * only reaches files this app creates, never the rest of your Drive.
+     */
+    val driveRequest: AuthorizationRequest = AuthorizationRequest.builder()
+        .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file")))
+        .build()
+
     /** Returns a fresh access token, or null if Google needs you to sign in again. */
     suspend fun accessToken(): String? {
         val result = client.authorize(request).await()

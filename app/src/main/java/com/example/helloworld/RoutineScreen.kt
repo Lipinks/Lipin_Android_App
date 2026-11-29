@@ -173,10 +173,24 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     val analyticsViewModel = viewModel<AnalyticsViewModel>()
     val expenseViewModel = viewModel<ExpenseViewModel>()
     val taskViewModel = viewModel<TaskViewModel>()
+    val wardrobe = viewModel<WardrobeViewModel>()
     val pager = rememberPagerState { Page.entries.size }
     val scope = rememberCoroutineScope()
     val currentPage = Page.entries[pager.currentPage]
     var showingSettings by rememberSaveable { mutableStateOf(false) }
+    var showingWardrobe by rememberSaveable { mutableStateOf(false) }
+
+    // Google's "allow Drive access" page, the first time the outfit photos are backed up.
+    val driveConsentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        wardrobe.onDriveConsentResult(result.resultCode, result.data)
+    }
+    val driveConsent = wardrobe.driveConsent
+    LaunchedEffect(driveConsent) {
+        if (driveConsent != null) {
+            wardrobe.onDriveConsentLaunched()
+            driveConsentLauncher.launch(IntentSenderRequest.Builder(driveConsent.intentSender).build())
+        }
+    }
     // The module whose data was last fetched, so moving between its two pages doesn't fetch again.
     var loadedModule by remember { mutableStateOf<Module?>(null) }
 
@@ -191,6 +205,17 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     if (showingSettings) {
         BackHandler { showingSettings = false }
         SettingsScreen(onClose = { showingSettings = false })
+        return
+    }
+    if (showingWardrobe) {
+        BackHandler { showingWardrobe = false }
+        val options = (dayViewModel.day as? DayState.Ready)?.options.orEmpty()
+        WardrobeScreen(
+            wardrobe = wardrobe,
+            shirtOptions = options[RoutineField.SHIRT].orEmpty(),
+            pantOptions = options[RoutineField.PANT].orEmpty(),
+            onClose = { showingWardrobe = false },
+        )
         return
     }
 
@@ -265,7 +290,7 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
                     .consumeWindowInsets(padding),
             ) { index ->
                 when (Page.entries[index]) {
-                    Page.DAILY_ENTRY -> DayScreen(dayViewModel)
+                    Page.DAILY_ENTRY -> DayScreen(dayViewModel, wardrobe, onOpenWardrobe = { showingWardrobe = true })
                     Page.ROUTINE_ANALYTICS -> AnalyticsScreen(analyticsViewModel)
                     Page.EXPENSE_ENTRIES -> ExpensesScreen(expenseViewModel, ExpenseView.ENTRIES)
                     Page.EXPENSE_ANALYTICS -> ExpensesScreen(expenseViewModel, ExpenseView.ANALYTICS)
@@ -354,12 +379,17 @@ fun WelcomeScreen(message: String?, onSignIn: () -> Unit) {
 }
 
 @Composable
-private fun DayScreen(viewModel: RoutineViewModel) {
+private fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, onOpenWardrobe: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
 
     val date = viewModel.date
     val day = viewModel.day
+    // What the sheet says this day's Shirt and Pant are (after loading or saving), for the outfit queue.
+    val saved = (day as? DayState.Ready)?.original
+    LaunchedEffect(date, saved) {
+        if (saved != null) wardrobe.noteDay(date, saved.text(RoutineField.SHIRT), saved.text(RoutineField.PANT))
+    }
     val changes = viewModel.changedFields
     val dirty = changes.isNotEmpty()
     val busy = viewModel.saving || day == DayState.Loading
@@ -459,6 +489,17 @@ private fun DayScreen(viewModel: RoutineViewModel) {
                         options = day.options,
                         isWeekend = DayEntry.isWeekend(date),
                         onChange = viewModel::update,
+                        outfitPicker = {
+                            OutfitPicker(
+                                wardrobe = wardrobe,
+                                shirt = viewModel.entry.text(RoutineField.SHIRT),
+                                pant = viewModel.entry.text(RoutineField.PANT),
+                                onPick = { outfit ->
+                                    viewModel.update { it.withText(RoutineField.SHIRT, outfit.shirt).withText(RoutineField.PANT, outfit.pant) }
+                                },
+                                onManage = onOpenWardrobe,
+                            )
+                        },
                     )
                 }
             }
@@ -709,6 +750,7 @@ fun RoutineForm(
     options: Map<RoutineField, List<String>>,
     isWeekend: Boolean,
     onChange: ((DayEntry) -> DayEntry) -> Unit,
+    outfitPicker: @Composable () -> Unit = {},
 ) {
     @Composable
     fun Time(field: RoutineField) = TimeField(
@@ -758,6 +800,7 @@ fun RoutineForm(
         }
         item {
             Section("👕", "Outfit") {
+                outfitPicker()
                 Choice(RoutineField.SHIRT)
                 Choice(RoutineField.PANT)
             }
