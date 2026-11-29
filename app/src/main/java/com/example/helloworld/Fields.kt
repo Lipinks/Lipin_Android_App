@@ -2,6 +2,7 @@ package com.example.helloworld
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -288,6 +289,8 @@ fun ChoiceField(
 /**
  * Tap chips to pick several values, like the sheet's multi-select dropdown. Values that
  * aren't in the dropdown (for example "Sick leave") are kept, and "+ Other" adds new ones.
+ *
+ * [onChange] gets a change to apply to the field's latest value, so quick taps in a row all count.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -295,18 +298,14 @@ fun MultiChoiceField(
     label: String,
     value: String,
     options: List<String>,
-    onValueChange: (String) -> Unit,
+    onChange: (change: (String) -> String) -> Unit,
 ) {
     val picked = MultiChoice.split(value)
-    val optionLabels = options.map { it.trim() }.distinct()
-    val others = picked.filter { it !in optionLabels }
+    val optionLabels = options.map { it.trim() }.distinctBy { it.lowercase() }
+    val others = picked.filter { pick -> optionLabels.none { it.equals(pick, ignoreCase = true) } }
     var addingOther by remember { mutableStateOf(false) }
 
-    fun toggle(item: String) {
-        val newPicks = if (item in picked) picked - item else picked + item
-        // Write the sheet's own option text (some have leading spaces) so its dropdown recognises it.
-        onValueChange(MultiChoice.join(newPicks.map { pick -> options.firstOrNull { it.trim() == pick } ?: pick }))
-    }
+    fun toggle(item: String) = onChange { current -> MultiChoice.toggle(current, item, options) }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -316,15 +315,24 @@ fun MultiChoiceField(
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (optionLabels + others).forEach { item ->
-                val selected = item in picked
+                val selected = MultiChoice.contains(value, item)
                 FilterChip(
                     selected = selected,
                     onClick = { toggle(item) },
                     label = { Text(item) },
-                    leadingIcon = if (selected) {
-                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-                    } else {
-                        null
+                    // Always the same size, ticked or not, so ticking one never moves the chips
+                    // after it (which made the next tap land on a different chip).
+                    leadingIcon = {
+                        if (selected) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(FilterChipDefaults.IconSize)
+                                    .padding(2.dp)
+                                    .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                            )
+                        }
                     },
                 )
             }
@@ -339,7 +347,7 @@ fun MultiChoiceField(
             onAdd = { text ->
                 addingOther = false
                 val item = text.trim()
-                if (item.isNotEmpty() && item !in picked) toggle(item)
+                if (item.isNotEmpty()) onChange { current -> if (MultiChoice.contains(current, item)) current else MultiChoice.toggle(current, item, options) }
             },
         )
     }

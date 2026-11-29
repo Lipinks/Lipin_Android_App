@@ -14,6 +14,21 @@ enum class FieldKind { TIME, CHECK, CHOICE, MULTI_CHOICE, TEXT }
 object MultiChoice {
     fun split(cell: String): List<String> = cell.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     fun join(values: List<String>): String = values.joinToString(", ").trim()
+
+    /** Whether [cell] holds [item], ignoring spaces and case. */
+    fun contains(cell: String, item: String): Boolean = split(cell).any { it.equals(item.trim(), ignoreCase = true) }
+
+    /**
+     * [cell] with [item] added, or taken out (every copy) if it's already there. Picks are written
+     * with the sheet's own option text from [options] (some have leading spaces), so its dropdown
+     * recognises them.
+     */
+    fun toggle(cell: String, item: String, options: List<String>): String {
+        val key = item.trim()
+        val picks = split(cell)
+        val next = if (contains(cell, key)) picks.filterNot { it.equals(key, ignoreCase = true) } else picks + key
+        return join(next.map { pick -> options.firstOrNull { it.trim().equals(pick, ignoreCase = true) } ?: pick })
+    }
 }
 
 /**

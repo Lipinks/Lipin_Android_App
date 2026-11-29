@@ -880,7 +880,7 @@ private fun LazyListScope.officeSections(
                 label = RoutineField.GAME.label,
                 value = entry.text(RoutineField.GAME),
                 options = options[RoutineField.GAME].orEmpty(),
-                onValueChange = { v -> onChange { it.withText(RoutineField.GAME, v) } },
+                onChange = { change -> onChange { it.withText(RoutineField.GAME, change(it.text(RoutineField.GAME))) } },
             )
             TimePair(RoutineField.SNACKS_FROM, RoutineField.SNACKS_TO, entry, onChange)
             DurationNote("Snacks", entry.time(RoutineField.SNACKS_FROM), entry.time(RoutineField.SNACKS_TO))
