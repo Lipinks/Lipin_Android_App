@@ -124,6 +124,41 @@ class RoutineRepository(private val api: SheetsApi) {
         }
     }
 
+    /**
+     * The entries of [dates], for the "incomplete days" marker. Dates without a row are left out.
+     * Two reads: the date column, then just those rows. Read-only.
+     */
+    suspend fun loadEntries(dates: List<LocalDate>): Map<LocalDate, DayEntry> {
+        if (dates.isEmpty()) return emptyMap()
+        val tab = SheetConfig.TAB_NAME
+        val rows = findRows(tab, dates.toSet()).toList()
+        if (rows.isEmpty()) return emptyMap()
+        val reply = api.batchGetValues(
+            rows.map { (_, row) -> "${quote(tab)}!A$row:$LAST_COLUMN$row" },
+            "majorDimension" to "ROWS",
+            "valueRenderOption" to "UNFORMATTED_VALUE",
+            "dateTimeRenderOption" to "SERIAL_NUMBER",
+        )
+        val ranges = reply.optJSONArray("valueRanges")
+        return rows.withIndex().associate { (i, pair) ->
+            pair.first to entryOf(ranges?.optJSONObject(i)?.optJSONArray("values")?.optJSONArray(0))
+        }
+    }
+
+    /** A [DayEntry] from one row's raw values (A onwards). */
+    private fun entryOf(cells: JSONArray?): DayEntry {
+        var entry = DayEntry()
+        for (field in RoutineField.entries) {
+            val raw = cells?.opt(field.columnIndex)?.takeIf { it != JSONObject.NULL }
+            entry = when (field.kind) {
+                FieldKind.TIME -> entry.withTime(field, timeOfValue(raw))
+                FieldKind.CHECK -> entry.withCheck(field, isTrueValue(raw))
+                FieldKind.CHOICE, FieldKind.MULTI_CHOICE, FieldKind.TEXT -> entry.withText(field, raw?.toString().orEmpty())
+            }
+        }
+        return entry
+    }
+
     /** The 2026 dates whose 😃 (column AC, "M") is ticked, for the widget's bar. One small read. */
     suspend fun loadHappyDates(): Set<LocalDate> {
         val tab = SheetConfig.TAB_NAME
@@ -146,7 +181,10 @@ class RoutineRepository(private val api: SheetsApi) {
     }
 
     /** Returns the 1-based row whose column A holds [date], after checking the tab's headings. */
-    private suspend fun findRow(tab: String, date: LocalDate): Int? {
+    private suspend fun findRow(tab: String, date: LocalDate): Int? = findRows(tab, setOf(date))[date]
+
+    /** The 1-based row of each of [dates] that the tab has, after checking its headings. */
+    private suspend fun findRows(tab: String, dates: Set<LocalDate>): Map<LocalDate, Int> {
         val reply = api.batchGetValues(
             listOf("${quote(tab)}!A:A", "${quote(tab)}!A1:${LAST_COLUMN}1"),
             "majorDimension" to "COLUMNS",
@@ -156,11 +194,13 @@ class RoutineRepository(private val api: SheetsApi) {
         val ranges = reply.optJSONArray("valueRanges")
         checkHeaders(tab, ranges?.optJSONObject(1)?.optJSONArray("values"))
 
-        val dates = ranges?.optJSONObject(0)?.optJSONArray("values")?.optJSONArray(0) ?: return null
-        for (i in 0 until dates.length()) {
-            if (dateOf(dates.opt(i)) == date) return i + 1
+        val column = ranges?.optJSONObject(0)?.optJSONArray("values")?.optJSONArray(0) ?: return emptyMap()
+        val found = mutableMapOf<LocalDate, Int>()
+        for (i in 0 until column.length()) {
+            val date = dateOf(column.opt(i)) ?: continue
+            if (date in dates && date !in found) found[date] = i + 1
         }
-        return null
+        return found
     }
 
     private fun checkHeaders(tab: String, columns: JSONArray?) {

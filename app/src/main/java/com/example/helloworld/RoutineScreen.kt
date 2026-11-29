@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +40,9 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -209,10 +214,16 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     Module.entries.forEach { module ->
                         val main = Page.of(module, analytics = false)
+                        // Routines shows how many of the last 7 days are incomplete.
+                        val badge = if (module == Module.ROUTINES) dayViewModel.incompleteDays.size else 0
                         NavigationBarItem(
                             selected = currentPage == main,
                             onClick = { showPage(main) },
-                            icon = { Text(module.emoji, fontSize = 20.sp) },
+                            icon = {
+                                BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) {
+                                    Text(module.emoji, fontSize = 20.sp)
+                                }
+                            },
                             label = { Text(module.label) },
                         )
                         // Only the open module shows its Analytics, right next to it.
@@ -379,36 +390,50 @@ private fun DayScreen(viewModel: RoutineViewModel, onOpenSettings: () -> Unit) {
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            when (day) {
-                DayState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                DayState.Missing -> MessageCard(
-                    emoji = "📅",
-                    title = "No row for this date",
-                    body = "The row for ${date.format(WEEKDAY)}, ${date.format(LONG_DATE)} is not " +
-                        "present in the '${SheetConfig.TAB_NAME}' tab of your sheet.",
-                    actionLabel = "Check again",
-                    onAction = viewModel::refresh,
-                    modifier = Modifier.align(Alignment.Center),
+            // Any of the last 7 days still missing entries: tap one to open it.
+            if (viewModel.incompleteDays.isNotEmpty()) {
+                IncompleteDaysBar(
+                    days = viewModel.incompleteDays,
+                    open = date,
+                    onOpen = { picked -> if (picked != date) guarded { viewModel.showDate(picked) } },
                 )
-                is DayState.Failed -> MessageCard(
-                    emoji = "⚠️",
-                    title = "Couldn't load this day",
-                    body = day.message,
-                    actionLabel = "Try again",
-                    onAction = viewModel::refresh,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-                is DayState.Ready -> RoutineForm(
-                    entry = viewModel.entry,
-                    options = day.options,
-                    isWeekend = DayEntry.isWeekend(date),
-                    onChange = viewModel::update,
-                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                when (day) {
+                    DayState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    DayState.Missing -> MessageCard(
+                        emoji = "📅",
+                        title = "No row for this date",
+                        body = "The row for ${date.format(WEEKDAY)}, ${date.format(LONG_DATE)} is not " +
+                            "present in the '${SheetConfig.TAB_NAME}' tab of your sheet.",
+                        actionLabel = "Check again",
+                        onAction = viewModel::refresh,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    is DayState.Failed -> MessageCard(
+                        emoji = "⚠️",
+                        title = "Couldn't load this day",
+                        body = day.message,
+                        actionLabel = "Try again",
+                        onAction = viewModel::refresh,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    is DayState.Ready -> RoutineForm(
+                        entry = viewModel.entry,
+                        options = day.options,
+                        isWeekend = DayEntry.isWeekend(date),
+                        onChange = viewModel::update,
+                    )
+                }
             }
         }
     }
@@ -516,6 +541,40 @@ private fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInsta
 private fun Long.toUtcDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 
 /** The coloured header: day name, date, arrows to move between days, and progress. */
+private val SHORT_DAY = DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)
+
+/** "Incomplete" marker: a chip per unfinished day among the last 7, with how far it got. */
+@Composable
+private fun IncompleteDaysBar(days: List<IncompleteDay>, open: LocalDate, onOpen: (LocalDate) -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(top = 10.dp, bottom = 8.dp)) {
+            Text(
+                text = "⚠️ Incomplete: ${days.size} of the last ${RecentDays.COUNT} days",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(days, key = { it.date.toString() }) { day ->
+                    FilterChip(
+                        selected = day.date == open,
+                        onClick = { onOpen(day.date) },
+                        label = { Text("${day.date.format(SHORT_DAY)} · ${day.filled}/${day.total}") },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DayHeader(
     date: LocalDate,

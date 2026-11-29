@@ -25,8 +25,12 @@ data class Transaction(
     val associate: String,
     val associatedAmount: Double?,
 ) {
-    /** Counts towards expense totals. Family expenses count only when [includeFamily] is on, like your sheet. */
-    fun countsAsExpense(includeFamily: Boolean): Boolean = !isIncome && (includeFamily || !family)
+    /**
+     * Counts towards expense totals and breakdowns. Family expenses count only when [includeFamily]
+     * is on, like your sheet. Income categories such as Rewards/Interests never count.
+     */
+    fun countsAsExpense(includeFamily: Boolean): Boolean =
+        !isIncome && (includeFamily || !family) && !isIncomeCategory(category)
 }
 
 /** Everything loaded from the DE 2026 tab, plus its Mode and Category dropdown lists. */
@@ -161,7 +165,7 @@ fun categoryEmoji(category: String): String = when (category.trim().lowercase())
 
 /**
  * Categories that are income, not spending, such as "Rewards/Interests/Investments". They're
- * left out of the expense breakdowns even when the amount is in the Expense column.
+ * left out of every expense total and breakdown, even when the amount is in the Expense column.
  */
 fun isIncomeCategory(category: String): Boolean =
     category.trim().lowercase().let { "reward" in it || "interest" in it }

@@ -85,10 +85,7 @@ class ExpenseStats(data: ExpenseData, val month: YearMonth, includeFamily: Boole
             .toList()
     }
 
-    /** What the breakdowns show: expenses only, without income categories like Rewards/Interests. */
-    private val scoped = all.filter {
-        it.countsAsExpense(includeFamily) && !isIncomeCategory(it.category) && (wholeYear || inMonth(it))
-    }
+    private val scoped = all.filter { it.countsAsExpense(includeFamily) && (wholeYear || inMonth(it)) }
     val scopeTotal: Double = scoped.sumOf { it.amount }
     val byCategory: List<Share> = shares(scoped) { it.category }
     val byMode: List<Share> = shares(scoped) { it.mode }

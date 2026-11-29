@@ -81,6 +81,15 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     private var started = false
     private var loadJob: Job? = null
 
+    /** Days among the 7 before today whose progress isn't full, oldest first. */
+    var incompleteDays by mutableStateOf<List<IncompleteDay>>(emptyList())
+        private set
+    private var recentWindow: List<LocalDate> = emptyList()
+    private var recentEntries: Map<LocalDate, DayEntry> = emptyMap()
+    /** The window being fetched or already fetched, so moving between days doesn't fetch again. */
+    private var requestedWindow: List<LocalDate>? = null
+    private var recentJob: Job? = null
+
     /** On first launch, goes straight in if you already allowed access, otherwise shows Sign in. */
     fun startOnce() {
         if (started) return
@@ -149,7 +158,10 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     fun showPreviousDay() = openDate(date.minusDays(1))
     fun showNextDay() = openDate(date.plusDays(1))
     fun showDate(newDate: LocalDate) = openDate(newDate)
-    fun refresh() = loadDay()
+    fun refresh() {
+        checkRecentDays(force = true)
+        loadDay()
+    }
 
     private fun openDate(newDate: LocalDate) {
         date = SheetConfig.clamp(newDate)
@@ -157,6 +169,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun loadDay() {
+        checkRecentDays()
         val forDate = date
         loadJob?.cancel()
         day = DayState.Loading
@@ -201,6 +214,11 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
                 RoutineRepository(SheetsApi(token)).save(forDate, toSave, changes)
                 if (date == forDate) day = ready.copy(original = toSave)
                 updateWidget(forDate, toSave)
+                // Saving one of the last 7 days may complete it.
+                if (forDate in recentWindow) {
+                    recentEntries = recentEntries + (forDate to toSave)
+                    incompleteDays = RecentDays.incomplete(recentEntries, recentWindow)
+                }
                 val count = changes.size
                 messageChannel.send("Saved $count change${if (count == 1) "" else "s"} to your sheet ✓")
                 // Ticking or unticking 😃 Happy day adds or removes its event in Hollywood movie day,
@@ -271,6 +289,31 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
             CalendarChange.ADDED -> messageChannel.send("${CalendarConfig.EVENT_TITLE} added to ${CalendarConfig.CALENDAR_NAME} ✓")
             CalendarChange.REMOVED -> messageChannel.send("${CalendarConfig.EVENT_TITLE} removed from ${CalendarConfig.CALENDAR_NAME}")
             CalendarChange.ALREADY_THERE, CalendarChange.NOTHING_TO_REMOVE -> Unit
+        }
+    }
+
+    /**
+     * Reads the 7 days before today to find incomplete ones. Skipped when that window was already
+     * read (it moves on at 4 AM), unless [force] (the refresh button).
+     */
+    private fun checkRecentDays(force: Boolean = false) {
+        val window = RecentDays.window(SheetConfig.logicalDate())
+        if (!force && window == requestedWindow) return
+        requestedWindow = window
+        recentJob?.cancel()
+        recentJob = viewModelScope.launch {
+            try {
+                val token = accessToken() ?: return@launch
+                val entries = RoutineRepository(SheetsApi(token)).loadEntries(window)
+                recentWindow = window
+                recentEntries = entries
+                incompleteDays = RecentDays.incomplete(entries, window)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The marker is extra: keep the last one, and try again on the next day change.
+                requestedWindow = null
+            }
         }
     }
 

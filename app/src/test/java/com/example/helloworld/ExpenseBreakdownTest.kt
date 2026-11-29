@@ -7,7 +7,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** "Where it went" and "How you paid" show spending only. */
+/** Expense totals and breakdowns count spending only. */
 class ExpenseBreakdownTest {
 
     private fun entry(category: String, amount: Double, mode: String = "UPI", isIncome: Boolean = false) = Transaction(
@@ -35,6 +35,16 @@ class ExpenseBreakdownTest {
             assertEquals(listOf("UPI", "Cash"), stats.byMode.map { it.name })
             assertEquals(700.0, stats.scopeTotal, 0.001)
         }
+    }
+
+    @Test
+    fun rewardsAndInterestsStayOutOfTheTotals() {
+        val stats = ExpenseStats(data, YearMonth.of(2026, 11), includeFamily = false, wholeYear = false)
+        assertEquals(700.0, stats.monthExpense, 0.001)
+        assertEquals(700.0, stats.yearExpense, 0.001)
+        assertEquals(700.0, stats.monthly.single().expense, 0.001)
+        // Not added to income either: the money was in the Expense column.
+        assertEquals(50000.0, stats.monthIncome, 0.001)
     }
 
     @Test
