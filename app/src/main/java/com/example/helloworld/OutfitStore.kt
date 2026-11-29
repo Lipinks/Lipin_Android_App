@@ -22,7 +22,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Keeps the outfit list and photos in the app's own storage, so they don't depend on your
+ * Keeps the shirt and pant photos and their list in the app's own storage, so they don't depend on your
  * gallery. Photos are shrunk to at most [MAX_SIDE] pixels and saved as WebP, which keeps
  * transparent backgrounds (cut-outs from Canva) and stays small for the Drive backup.
  */
@@ -36,13 +36,13 @@ class OutfitStore(private val context: Context) {
     }
 
     /** Saves the list, writing a new file first so a crash can't leave half a list. */
-    suspend fun save(outfits: List<Outfit>, pendingDeletes: List<String>) = withContext(Dispatchers.IO) {
+    suspend fun save(garments: List<Garment>, pendingDeletes: List<String>) = withContext(Dispatchers.IO) {
         folder.mkdirs()
         val temp = File(folder, "outfits.json.tmp")
-        temp.writeText(WardrobeJson.encode(outfits, pendingDeletes))
+        temp.writeText(WardrobeJson.encode(garments, pendingDeletes))
         if (!temp.renameTo(listFile)) {
             listFile.delete()
-            if (!temp.renameTo(listFile)) throw IOException("Couldn't save the outfit list.")
+            if (!temp.renameTo(listFile)) throw IOException("Couldn't save the clothes list.")
         }
     }
 
@@ -98,7 +98,7 @@ class OutfitStore(private val context: Context) {
     }
 }
 
-/** Small copies of outfit photos for the screen, decoded once and kept in memory (up to 32 MB). */
+/** Small copies of the clothes photos for the screen, decoded once and kept in memory (up to 32 MB). */
 object OutfitPhotos {
     private val cache = object : LruCache<String, ImageBitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap): Int = value.asAndroidBitmap().byteCount

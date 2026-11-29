@@ -11,7 +11,7 @@ import java.net.URL
 /** A Google Drive API error, with its HTTP code. */
 class DriveApiException(val httpCode: Int, message: String) : Exception(message)
 
-/** The few Google Drive calls the outfit backup needs. Nothing is ever deleted for good: it goes to the bin. */
+/** The few Google Drive calls the clothes backup needs. Nothing is ever deleted for good: it goes to the bin. */
 class DriveApi(private val token: String) {
 
     /**
@@ -128,40 +128,40 @@ class DriveApi(private val token: String) {
 }
 
 /**
- * Backs up the outfit photos and list to your "Outfits" folder in Google Drive, and brings them
- * back on a new phone. Photos are named after their Shirt and Pant, like "Blue check + Grey chinos.webp".
+ * Backs up the shirt and pant photos and their list to your "Outfits" folder in Google Drive,
+ * and brings them back on a new phone. Photos are named like "Shirt - Blue check.webp".
  */
 class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore) {
 
     /**
-     * Bins [pendingDeletes], uploads photos that aren't on Drive yet, renames ones whose Shirt or
-     * Pant changed, and saves the outfit list. [onProgress] gets the list after each photo, so a
+     * Bins [pendingDeletes], uploads photos that aren't on Drive yet, renames ones whose name
+     * changed, and saves the list. [onProgress] gets the list after each photo, so a
      * backup that stops halfway doesn't upload the same photos again.
      */
     suspend fun backUp(
-        outfits: List<Outfit>,
+        garments: List<Garment>,
         pendingDeletes: List<String>,
-        onProgress: suspend (List<Outfit>) -> Unit,
-    ): List<Outfit> {
+        onProgress: suspend (List<Garment>) -> Unit,
+    ): List<Garment> {
         val folder = drive.findFolder(FOLDER) ?: drive.createFolder(FOLDER)
-        moveFromOldFolder(outfits, folder)
+        moveFromOldFolder(garments, folder)
         pendingDeletes.forEach { drive.trash(it) }
-        var current = outfits
-        for (outfit in outfits) {
-            val name = driveName(outfit)
-            suspend fun uploadIt() = outfit.copy(driveId = drive.upload(name, PHOTO_TYPE, store.readPhoto(outfit.photo), folder), driveName = name)
+        var current = garments
+        for (garment in garments) {
+            val name = driveName(garment)
+            suspend fun uploadIt() = garment.copy(driveId = drive.upload(name, PHOTO_TYPE, store.readPhoto(garment.photo), folder), driveName = name)
             val updated = when {
-                outfit.driveId == null -> uploadIt()
-                outfit.driveName != name -> try {
-                    drive.rename(outfit.driveId, name)
-                    outfit.copy(driveName = name)
+                garment.driveId == null -> uploadIt()
+                garment.driveName != name -> try {
+                    drive.rename(garment.driveId, name)
+                    garment.copy(driveName = name)
                 } catch (e: DriveApiException) {
                     // Deleted from Drive by hand: upload it again.
                     if (e.httpCode == 404) uploadIt() else throw e
                 }
                 else -> continue
             }
-            current = current.map { if (it.id == outfit.id) updated else it }
+            current = current.map { if (it.id == garment.id) updated else it }
             onProgress(current)
         }
         val list = WardrobeJson.encode(current).toByteArray()
@@ -170,23 +170,23 @@ class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore
         return current
     }
 
-    /** The outfits saved on Drive, with their photos downloaded, or null if there's no backup. */
-    suspend fun restore(): List<Outfit>? {
+    /** The garments saved on Drive, with their photos downloaded, or null if there's no backup. */
+    suspend fun restore(): List<Garment>? {
         val listId = drive.findFolder(FOLDER)?.let { drive.findFile(LIST, it) }
             ?: drive.findFolder(OLD_FOLDER)?.let { drive.findFile(OLD_LIST, it) }
             ?: return null
-        val outfits = WardrobeJson.decode(String(drive.download(listId))).outfits
-        return outfits.filter { outfit ->
-            val id = outfit.driveId ?: return@filter false
-            store.writePhoto(outfit.photo, drive.download(id))
+        val garments = WardrobeJson.decode(String(drive.download(listId))).garments
+        return garments.filter { garment ->
+            val id = garment.driveId ?: return@filter false
+            store.writePhoto(garment.photo, drive.download(id))
             true
         }
     }
 
     /** The first version backed up to its own "Lipin Wardrobe" folder: move those photos over, then bin it. */
-    private suspend fun moveFromOldFolder(outfits: List<Outfit>, folder: String) {
+    private suspend fun moveFromOldFolder(garments: List<Garment>, folder: String) {
         val old = drive.findFolder(OLD_FOLDER) ?: return
-        outfits.mapNotNull { it.driveId }.forEach { drive.move(it, from = old, to = folder) }
+        garments.mapNotNull { it.driveId }.forEach { drive.move(it, from = old, to = folder) }
         drive.trash(old)
     }
 
@@ -197,9 +197,10 @@ class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore
         private const val OLD_LIST = "outfits.json"
         private const val PHOTO_TYPE = "image/webp"
 
-        /** "Blue check + Grey chinos.webp", or "Outfit 1a2b3c4d.webp" until it's linked. */
-        fun driveName(outfit: Outfit): String {
-            val name = if (outfit.isLinked) "${outfit.shirt.trim()} + ${outfit.pant.trim()}" else "Outfit ${outfit.id.take(8)}"
+        /** "Shirt - Blue check.webp", or "Photo 1a2b3c4d.webp" until it's sorted. */
+        fun driveName(garment: Garment): String {
+            val kind = garment.kind
+            val name = if (garment.isLinked && kind != null) "${kind.label} - ${garment.name.trim()}" else "Photo ${garment.id.take(8)}"
             return name.replace('/', '-') + ".webp"
         }
     }

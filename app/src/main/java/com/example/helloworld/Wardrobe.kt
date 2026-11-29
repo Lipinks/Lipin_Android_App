@@ -6,58 +6,64 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
+/** A photo is either a shirt or a pant, matching the Shirt (W) or Pant (X) column. */
+enum class GarmentKind(val field: RoutineField, val label: String, val plural: String, val emoji: String) {
+    SHIRT(RoutineField.SHIRT, "Shirt", "Shirts", "👕"),
+    PANT(RoutineField.PANT, "Pant", "Pants", "👖");
+
+    /** This kind's value in a day's row. */
+    fun of(worn: Worn): String = if (this == SHIRT) worn.shirt else worn.pant
+}
+
 /**
- * One outfit photo, linked to a Shirt and a Pant from your Daily Routines dropdowns. Wearing it
- * means that day's Shirt (column W) and Pant (column X) hold those two values.
+ * One clothing photo: a shirt or a pant, named like its choice in your Daily Routines dropdown.
+ * Wearing it means that day's Shirt (or Pant) cell holds [name].
  */
-data class Outfit(
+data class Garment(
     val id: String,
-    /** The photo's file name in the app's wardrobe folder (and on Google Drive). */
+    /** The photo's file name in the app's wardrobe folder. */
     val photo: String,
-    val shirt: String = "",
-    val pant: String = "",
+    /** Shirt or pant, or null until you say which. */
+    val kind: GarmentKind? = null,
+    /** Its Shirt or Pant dropdown choice, or "" until you pick it. */
+    val name: String = "",
     /** The photo's Google Drive file, or null until it's backed up. */
     val driveId: String? = null,
-    /** The photo's file name on Drive, to rename it when its Shirt or Pant changes. */
+    /** The photo's file name on Drive, to rename it when its name changes. */
     val driveName: String? = null,
-    /** When it was added. Outfits never worn keep this order at the front of the queue. */
+    /** When it was added. Ones never worn keep this order at the front of their queue. */
     val addedAt: Long = 0,
 ) {
-    /** Has both a Shirt and a Pant, so it can be picked and tracked. */
-    val isLinked: Boolean get() = shirt.isNotBlank() && pant.isNotBlank()
+    /** Has a kind and a name, so it can be picked and tracked. */
+    val isLinked: Boolean get() = kind != null && name.isNotBlank()
 
-    fun matches(worn: Worn): Boolean = isLinked && same(shirt, worn.shirt) && same(pant, worn.pant)
-
-    private fun same(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
+    fun wornIn(worn: Worn): Boolean = isLinked && kind != null && kind.of(worn).trim().equals(name.trim(), ignoreCase = true)
 }
 
 /** What a day's row says you wore: Shirt (W) and Pant (X). */
 data class Worn(val shirt: String, val pant: String)
 
-/** An outfit's place in the queue, with when it was last worn and how often this year. */
-data class QueuedOutfit(val outfit: Outfit, val lastWorn: LocalDate?, val timesWorn: Int)
+/** A garment's place in its queue, with when it was last worn and how often this year. */
+data class QueuedGarment(val garment: Garment, val lastWorn: LocalDate?, val timesWorn: Int)
 
-/** Like your Canva board: the outfit worn longest ago first, today's at the end. */
+/** Like your Canva board: worn longest ago first, today's at the end. One queue per kind. */
 object WardrobeQueue {
 
     /**
-     * The linked outfits in queue order: never worn first (in the order you added them), then by
-     * the day they were last worn, oldest first.
+     * The linked garments of [kind] in queue order: never worn first (in the order you added
+     * them), then by the day they were last worn, oldest first.
      */
-    fun order(outfits: List<Outfit>, history: Map<LocalDate, Worn>): List<QueuedOutfit> {
+    fun order(garments: List<Garment>, history: Map<LocalDate, Worn>, kind: GarmentKind): List<QueuedGarment> {
         val days = history.entries.sortedBy { it.key }
-        return outfits
-            .filter { it.isLinked }
-            .mapIndexed { index, outfit ->
-                val worn = days.filter { outfit.matches(it.value) }
-                Triple(index, outfit, worn)
+        return garments
+            .withIndex()
+            .filter { (_, g) -> g.kind == kind && g.isLinked }
+            .map { (index, g) ->
+                val worn = days.filter { g.wornIn(it.value) }
+                Triple(index, QueuedGarment(g, worn.lastOrNull()?.key, worn.size), g.addedAt)
             }
-            .sortedWith(
-                compareBy<Triple<Int, Outfit, List<Map.Entry<LocalDate, Worn>>>> { it.third.lastOrNull()?.key }
-                    .thenBy { it.second.addedAt }
-                    .thenBy { it.first }
-            )
-            .map { (_, outfit, worn) -> QueuedOutfit(outfit, worn.lastOrNull()?.key, worn.size) }
+            .sortedWith(compareBy<Triple<Int, QueuedGarment, Long>> { it.second.lastWorn }.thenBy { it.third }.thenBy { it.first })
+            .map { it.second }
     }
 
     /** "Today", "Yesterday", "12 days ago", or "Never". */
@@ -71,51 +77,70 @@ object WardrobeQueue {
     }
 }
 
-/** The outfit list as JSON: kept on the phone, and as outfits.json in the Drive backup. */
+/** The garment list as JSON: kept on the phone, and as "Lipin outfits.json" in the Drive backup. */
 object WardrobeJson {
 
-    /** [pendingDeletes] are Drive photos still to delete after outfits were removed offline. */
-    fun encode(outfits: List<Outfit>, pendingDeletes: List<String> = emptyList()): String {
+    /** [pendingDeletes] are Drive photos still to bin after garments were removed offline. */
+    fun encode(garments: List<Garment>, pendingDeletes: List<String> = emptyList()): String {
         val list = JSONArray()
-        outfits.forEach { o ->
+        garments.forEach { g ->
             list.put(
                 JSONObject()
-                    .put("id", o.id)
-                    .put("photo", o.photo)
-                    .put("shirt", o.shirt)
-                    .put("pant", o.pant)
-                    .put("driveId", o.driveId ?: JSONObject.NULL)
-                    .put("driveName", o.driveName ?: JSONObject.NULL)
-                    .put("addedAt", o.addedAt)
+                    .put("id", g.id)
+                    .put("photo", g.photo)
+                    .put("kind", g.kind?.name ?: JSONObject.NULL)
+                    .put("name", g.name)
+                    .put("driveId", g.driveId ?: JSONObject.NULL)
+                    .put("driveName", g.driveName ?: JSONObject.NULL)
+                    .put("addedAt", g.addedAt)
             )
         }
-        val root = JSONObject().put("version", 1).put("outfits", list)
+        val root = JSONObject().put("version", 2).put("garments", list)
         if (pendingDeletes.isNotEmpty()) root.put("pendingDeletes", JSONArray(pendingDeletes))
         return root.toString()
     }
 
-    data class Saved(val outfits: List<Outfit>, val pendingDeletes: List<String>)
+    data class Saved(val garments: List<Garment>, val pendingDeletes: List<String>)
 
     fun decode(text: String): Saved = try {
         val root = JSONObject(text)
-        val list = root.optJSONArray("outfits") ?: JSONArray()
-        val outfits = (0 until list.length()).mapNotNull { i ->
-            val o = list.optJSONObject(i) ?: return@mapNotNull null
-            val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val photo = o.optString("photo").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            Outfit(
+        // Version 1 called them outfits, each with a shirt and a pant.
+        val list = root.optJSONArray("garments") ?: root.optJSONArray("outfits") ?: JSONArray()
+        val garments = (0 until list.length()).mapNotNull { i ->
+            val g = list.optJSONObject(i) ?: return@mapNotNull null
+            val id = g.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val photo = g.optString("photo").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val (kind, name) = kindAndName(g)
+            Garment(
                 id = id,
                 photo = photo,
-                shirt = o.optString("shirt"),
-                pant = o.optString("pant"),
-                driveId = if (o.isNull("driveId")) null else o.optString("driveId").takeIf { it.isNotBlank() },
-                driveName = if (o.isNull("driveName")) null else o.optString("driveName").takeIf { it.isNotBlank() },
-                addedAt = o.optLong("addedAt"),
+                kind = kind,
+                name = name,
+                driveId = text(g, "driveId"),
+                driveName = text(g, "driveName"),
+                addedAt = g.optLong("addedAt"),
             )
         }
         val deletes = root.optJSONArray("pendingDeletes")
-        Saved(outfits, (0 until (deletes?.length() ?: 0)).mapNotNull { deletes?.optString(it)?.takeIf(String::isNotBlank) })
+        Saved(garments, (0 until (deletes?.length() ?: 0)).mapNotNull { deletes?.optString(it)?.takeIf(String::isNotBlank) })
     } catch (e: JSONException) {
         Saved(emptyList(), emptyList())
     }
+
+    private fun kindAndName(g: JSONObject): Pair<GarmentKind?, String> {
+        if (g.has("kind")) {
+            val kind = text(g, "kind")?.let { k -> GarmentKind.entries.firstOrNull { it.name == k } }
+            return kind to g.optString("name")
+        }
+        // Version 1: keep it if only one of shirt and pant was set; otherwise it needs sorting again.
+        val shirt = g.optString("shirt").trim()
+        val pant = g.optString("pant").trim()
+        return when {
+            shirt.isNotEmpty() && pant.isEmpty() -> GarmentKind.SHIRT to shirt
+            pant.isNotEmpty() && shirt.isEmpty() -> GarmentKind.PANT to pant
+            else -> null to ""
+        }
+    }
+
+    private fun text(g: JSONObject, key: String): String? = if (g.isNull(key)) null else g.optString(key).takeIf { it.isNotBlank() }
 }

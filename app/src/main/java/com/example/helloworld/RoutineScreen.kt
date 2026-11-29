@@ -494,8 +494,9 @@ private fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, 
                                 wardrobe = wardrobe,
                                 shirt = viewModel.entry.text(RoutineField.SHIRT),
                                 pant = viewModel.entry.text(RoutineField.PANT),
-                                onPick = { outfit ->
-                                    viewModel.update { it.withText(RoutineField.SHIRT, outfit.shirt).withText(RoutineField.PANT, outfit.pant) }
+                                onPick = { garment ->
+                                    val kind = garment.kind
+                                    if (kind != null) viewModel.update { it.withText(kind.field, garment.name) }
                                 },
                                 onManage = onOpenWardrobe,
                             )

@@ -39,6 +39,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -55,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,19 +72,20 @@ import androidx.compose.ui.unit.sp
 import java.io.File
 
 /**
- * The top of Daily entry's Outfit card: your outfits as photos, worn longest ago first. Tapping
- * one fills Shirt and Pant below (save as usual). [shirt] and [pant] are what's in the form now.
+ * The top of Daily entry's Outfit card: a row of shirt photos and a row of pant photos, each worn
+ * longest ago first. Tapping a shirt fills Shirt below, a pant fills Pant (save as usual).
+ * [shirt] and [pant] are what's in the form now.
  */
 @Composable
 fun OutfitPicker(
     wardrobe: WardrobeViewModel,
     shirt: String,
     pant: String,
-    onPick: (Outfit) -> Unit,
+    onPick: (Garment) -> Unit,
     onManage: () -> Unit,
 ) {
-    val outfits = wardrobe.outfits ?: return
-    if (outfits.isEmpty()) {
+    val garments = wardrobe.garments ?: return
+    if (garments.isEmpty()) {
         Surface(
             onClick = onManage,
             shape = RoundedCornerShape(16.dp),
@@ -93,9 +96,9 @@ fun OutfitPicker(
                 Text("📸", fontSize = 22.sp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Pick your outfit from photos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Pick your shirt and pant from photos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = "Add your outfit photos once, instead of Canva",
+                        text = "Add your clothes photos once, instead of Canva",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -106,43 +109,45 @@ fun OutfitPicker(
         return
     }
 
-    val queue = remember(outfits, wardrobe.history) { wardrobe.queue() }
-    val unlinked = outfits.count { !it.isLinked }
     val today = SheetConfig.logicalToday()
-    val worn = Worn(shirt, pant)
+    val unsorted = garments.count { !it.isLinked }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Worn longest ago first",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onManage) { Text("Manage") }
-        }
-        if (queue.isEmpty()) {
-            Text(
-                text = "Give each outfit its shirt and pant in Manage to pick it here.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                itemsIndexed(queue, key = { _, q -> q.outfit.id }) { index, q ->
-                    OutfitCard(
-                        file = wardrobe.photoFile(q.outfit),
-                        selected = q.outfit.matches(worn),
-                        badge = if (index == 0 && q.lastWorn != today) "Next up" else null,
-                        caption = WardrobeQueue.lastWornLabel(q.lastWorn, today),
-                        width = 92.dp,
-                        onClick = { onPick(q.outfit) },
-                    )
+        GarmentKind.entries.forEachIndexed { i, kind ->
+            val queue = remember(garments, wardrobe.history) { wardrobe.queue(kind) }
+            val current = if (kind == GarmentKind.SHIRT) shirt else pant
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "${kind.emoji} ${kind.plural} · worn longest ago first",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (i == 0) TextButton(onClick = onManage) { Text("Manage") }
+            }
+            if (queue.isEmpty()) {
+                Text(
+                    text = "No ${kind.plural.lowercase()} with a name yet. Add or name them in Manage.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(queue, key = { _, q -> q.garment.id }) { index, q ->
+                        GarmentCard(
+                            file = wardrobe.photoFile(q.garment),
+                            selected = q.garment.name.trim().equals(current.trim(), ignoreCase = true),
+                            badge = if (index == 0 && q.lastWorn != today) "Next up" else null,
+                            caption = WardrobeQueue.lastWornLabel(q.lastWorn, today),
+                            width = 84.dp,
+                            onClick = { onPick(q.garment) },
+                        )
+                    }
                 }
             }
         }
-        if (unlinked > 0 && queue.isNotEmpty()) {
+        if (unsorted > 0) {
             Text(
-                text = "$unlinked more need a shirt and pant (Manage)",
+                text = "$unsorted more photos need a name (Manage)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -150,16 +155,16 @@ fun OutfitPicker(
     }
 }
 
-/** An outfit photo with an optional corner badge, a ✓ when [selected], and a caption under it. */
+/** A clothes photo with an optional corner badge, a ✓ when [selected], and a caption under it. */
 @Composable
-private fun OutfitCard(
+private fun GarmentCard(
     file: File,
     selected: Boolean,
     badge: String?,
     caption: String,
     width: Dp?,
     onClick: () -> Unit,
-    details: (@Composable () -> Unit)? = null,
+    title: String? = null,
 ) {
     val shape = RoundedCornerShape(14.dp)
     Column(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()) {
@@ -176,7 +181,7 @@ private fun OutfitCard(
                 )
                 .clickable(onClick = onClick),
         ) {
-            OutfitImage(file, Modifier.fillMaxSize().padding(4.dp))
+            GarmentImage(file, Modifier.fillMaxSize().padding(4.dp))
             if (badge != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.primary,
@@ -202,13 +207,15 @@ private fun OutfitCard(
             }
         }
         Spacer(Modifier.height(4.dp))
-        details?.invoke()
+        if (title != null) {
+            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 
 @Composable
-private fun OutfitImage(file: File, modifier: Modifier = Modifier) {
+private fun GarmentImage(file: File, modifier: Modifier = Modifier) {
     val image = OutfitPhotos.remember(file, sizePx = 400)
     if (image != null) {
         Image(bitmap = image, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
@@ -216,9 +223,9 @@ private fun OutfitImage(file: File, modifier: Modifier = Modifier) {
 }
 
 /**
- * Full-screen outfit manager, opened from Daily entry: add photos, give each its Shirt and
- * Pant, delete, and see the Google Drive backup. [shirtOptions] and [pantOptions] are the
- * sheet's dropdown choices.
+ * Full-screen clothes manager, opened from Daily entry: add shirt or pant photos, give each its
+ * name from the sheet, delete, and see the Google Drive backup. [shirtOptions] and
+ * [pantOptions] are the sheet's dropdown choices.
  */
 @Composable
 fun WardrobeScreen(
@@ -229,23 +236,29 @@ fun WardrobeScreen(
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { wardrobe.messages.collect { snackbar.showSnackbar(it) } }
+    // Which kind the photo picker is adding; kept if Android recreates the screen meanwhile.
+    var addingKind by rememberSaveable { mutableStateOf<GarmentKind?>(null) }
+    var choosingKind by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        wardrobe.addPhotos(uris)
+        addingKind?.let { wardrobe.addPhotos(uris, it) }
+        addingKind = null
     }
-    fun pickPhotos() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    fun pickPhotos(kind: GarmentKind) {
+        addingKind = kind
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
-    val outfits = wardrobe.outfits.orEmpty()
-    val queue = remember(outfits, wardrobe.history) { wardrobe.queue() }
-    val needsLink = outfits.filterNot { it.isLinked }
+    val garments = wardrobe.garments.orEmpty()
+    val unsorted = garments.filterNot { it.isLinked }
     val today = SheetConfig.logicalToday()
-    var editing by remember { mutableStateOf<Outfit?>(null) }
+    var editing by remember { mutableStateOf<Garment?>(null) }
 
-    // Dropdown choices, plus anything already used, so nothing linked goes missing from the list.
-    val shirts = remember(shirtOptions, outfits, wardrobe.history) {
-        choices(shirtOptions, outfits.map { it.shirt } + wardrobe.history.values.map { it.shirt })
+    // Dropdown choices, plus anything already used, so nothing named goes missing from the list.
+    val shirts = remember(shirtOptions, garments, wardrobe.history) {
+        choices(shirtOptions, garments.filter { it.kind == GarmentKind.SHIRT }.map { it.name } + wardrobe.history.values.map { it.shirt })
     }
-    val pants = remember(pantOptions, outfits, wardrobe.history) {
-        choices(pantOptions, outfits.map { it.pant } + wardrobe.history.values.map { it.pant })
+    val pants = remember(pantOptions, garments, wardrobe.history) {
+        choices(pantOptions, garments.filter { it.kind == GarmentKind.PANT }.map { it.name } + wardrobe.history.values.map { it.pant })
     }
 
     Scaffold(
@@ -262,9 +275,11 @@ fun WardrobeScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("👕 Outfits", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("👕 Clothes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                    val shirtCount = garments.count { it.kind == GarmentKind.SHIRT }
+                    val pantCount = garments.count { it.kind == GarmentKind.PANT }
                     Text(
-                        text = "${outfits.size} photos · worn longest ago first",
+                        text = "$shirtCount shirts · $pantCount pants · worn longest ago first",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.85f),
                     )
@@ -280,7 +295,7 @@ fun WardrobeScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { if (!wardrobe.importing) pickPhotos() },
+                onClick = { if (!wardrobe.importing) choosingKind = true },
                 icon = {
                     if (wardrobe.importing) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
@@ -297,14 +312,14 @@ fun WardrobeScreen(
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(104.dp),
+            columns = GridCells.Adaptive(96.dp),
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
-            if (outfits.isEmpty()) {
+            if (garments.isEmpty()) {
                 item(span = full) {
                     EmptyWardrobe(restoring = wardrobe.restoring, onAdd = ::pickPhotos, onRestore = wardrobe::restore)
                 }
@@ -314,53 +329,75 @@ fun WardrobeScreen(
             wardrobe.historyError?.let { problem ->
                 item(span = full) { ErrorBanner("Couldn't read what you wore from the sheet. $problem") }
             }
-            if (needsLink.isNotEmpty()) {
-                item(span = full) { GridHeading("Needs a shirt and pant", "Tap each one to link it") }
-                items(needsLink, key = { it.id }) { outfit ->
-                    OutfitCard(
-                        file = wardrobe.photoFile(outfit),
+            if (unsorted.isNotEmpty()) {
+                item(span = full) { GridHeading("Needs a name", "Tap each one to pick its name from your sheet") }
+                items(unsorted, key = { it.id }) { garment ->
+                    GarmentCard(
+                        file = wardrobe.photoFile(garment),
                         selected = false,
-                        badge = "Link",
-                        caption = "Not linked yet",
+                        badge = garment.kind?.emoji ?: "?",
+                        caption = garment.kind?.label ?: "Shirt or pant?",
                         width = null,
-                        onClick = { editing = outfit },
+                        onClick = { editing = garment },
                     )
                 }
             }
-            if (queue.isNotEmpty()) {
-                item(span = full) { GridHeading("Queue", "Next up first · today's at the end") }
-                items(queue, key = { it.outfit.id }) { q ->
-                    OutfitCard(
-                        file = wardrobe.photoFile(q.outfit),
-                        selected = q.lastWorn == today,
-                        badge = if (q == queue.first() && q.lastWorn != today) "Next up" else null,
-                        caption = WardrobeQueue.lastWornLabel(q.lastWorn, today) + if (q.timesWorn > 0) " · ${q.timesWorn}×" else "",
-                        width = null,
-                        onClick = { editing = q.outfit },
-                        details = {
-                            Text(q.outfit.shirt, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(q.outfit.pant, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                    )
+            GarmentKind.entries.forEach { kind ->
+                val queue = WardrobeQueue.order(garments, wardrobe.history, kind)
+                if (queue.isNotEmpty()) {
+                    item(span = full, key = "heading-${kind.name}") {
+                        GridHeading("${kind.emoji} ${kind.plural}", "Next up first · today's at the end")
+                    }
+                    items(queue, key = { it.garment.id }) { q ->
+                        GarmentCard(
+                            file = wardrobe.photoFile(q.garment),
+                            selected = q.lastWorn == today,
+                            badge = if (q == queue.first() && q.lastWorn != today) "Next up" else null,
+                            caption = WardrobeQueue.lastWornLabel(q.lastWorn, today) + if (q.timesWorn > 0) " · ${q.timesWorn}×" else "",
+                            width = null,
+                            onClick = { editing = q.garment },
+                            title = q.garment.name,
+                        )
+                    }
                 }
             }
         }
     }
 
-    editing?.let { outfit ->
-        OutfitDialog(
-            outfit = outfit,
-            file = wardrobe.photoFile(outfit),
+    if (choosingKind) {
+        AlertDialog(
+            onDismissRequest = { choosingKind = false },
+            title = { Text("Add photos of…") },
+            text = { Text("Pick them in your Canva queue order. You'll name each one after.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    choosingKind = false
+                    pickPhotos(GarmentKind.SHIRT)
+                }) { Text("👕 Shirts") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    choosingKind = false
+                    pickPhotos(GarmentKind.PANT)
+                }) { Text("👖 Pants") }
+            },
+        )
+    }
+
+    editing?.let { garment ->
+        GarmentDialog(
+            garment = garment,
+            file = wardrobe.photoFile(garment),
             shirtOptions = shirts,
             pantOptions = pants,
             onDismiss = { editing = null },
-            onSave = { shirt, pant ->
+            onSave = { kind, name ->
                 editing = null
-                wardrobe.link(outfit.id, shirt, pant)
+                wardrobe.link(garment.id, kind, name)
             },
             onDelete = {
                 editing = null
-                wardrobe.delete(outfit.id)
+                wardrobe.delete(garment.id)
             },
         )
     }
@@ -383,21 +420,22 @@ private fun GridHeading(title: String, subtitle: String) {
 }
 
 @Composable
-private fun EmptyWardrobe(restoring: Boolean, onAdd: () -> Unit, onRestore: () -> Unit) {
+private fun EmptyWardrobe(restoring: Boolean, onAdd: (GarmentKind) -> Unit, onRestore: () -> Unit) {
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("📸 Add your outfit photos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("📸 Add your clothes photos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                text = "Pick them in your Canva queue order. Then tap each one to give it its shirt and pant " +
-                    "from your sheet, and the queue follows what you actually wear.",
+                text = "Add your shirts, then your pants, each in your Canva queue order. Then tap each photo " +
+                    "to pick its name from your sheet, and the queues follow what you actually wear.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onAdd) { Text("Add photos") }
-                OutlinedButton(onClick = onRestore, enabled = !restoring) {
-                    Text(if (restoring) "Restoring…" else "Restore from Drive")
-                }
+                FilledTonalButton(onClick = { onAdd(GarmentKind.SHIRT) }) { Text("👕 Shirts") }
+                FilledTonalButton(onClick = { onAdd(GarmentKind.PANT) }) { Text("👖 Pants") }
+            }
+            OutlinedButton(onClick = onRestore, enabled = !restoring) {
+                Text(if (restoring) "Restoring…" else "Restore from Google Drive")
             }
         }
     }
@@ -408,7 +446,7 @@ private fun EmptyWardrobe(restoring: Boolean, onAdd: () -> Unit, onRestore: () -
 private fun BackupCard(wardrobe: WardrobeViewModel) {
     val state = wardrobe.backup
     val waiting = wardrobe.waitingForBackup
-    val total = wardrobe.outfits.orEmpty().size
+    val total = wardrobe.garments.orEmpty().size
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (state is BackupState.Failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
@@ -422,7 +460,7 @@ private fun BackupCard(wardrobe: WardrobeViewModel) {
                 text = when {
                     state is BackupState.Running -> "Backing up to Google Drive…"
                     state is BackupState.Failed -> "Not backed up. ${state.message}"
-                    waiting == 0 -> "All $total photos are backed up to Google Drive (${WardrobeBackup.FOLDER})."
+                    waiting == 0 -> "All $total photos are backed up to your ${WardrobeBackup.FOLDER} folder in Google Drive."
                     else -> "$waiting of $total photos are waiting to back up."
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -437,26 +475,26 @@ private fun BackupCard(wardrobe: WardrobeViewModel) {
     }
 }
 
-/** One outfit: its photo, its Shirt and Pant, and Delete. */
+/** One photo: shirt or pant, its name from the sheet's dropdown, and Delete. */
 @Composable
-private fun OutfitDialog(
-    outfit: Outfit,
+private fun GarmentDialog(
+    garment: Garment,
     file: File,
     shirtOptions: List<String>,
     pantOptions: List<String>,
     onDismiss: () -> Unit,
-    onSave: (shirt: String, pant: String) -> Unit,
+    onSave: (kind: GarmentKind, name: String) -> Unit,
     onDelete: () -> Unit,
 ) {
-    var shirt by remember(outfit.id) { mutableStateOf(outfit.shirt) }
-    var pant by remember(outfit.id) { mutableStateOf(outfit.pant) }
-    var confirmingDelete by remember(outfit.id) { mutableStateOf(false) }
+    var kind by remember(garment.id) { mutableStateOf(garment.kind) }
+    var name by remember(garment.id) { mutableStateOf(garment.name) }
+    var confirmingDelete by remember(garment.id) { mutableStateOf(false) }
 
     if (confirmingDelete) {
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
-            title = { Text("Delete this outfit?") },
-            text = { Text("Its photo is removed from the app, and its copy in your Outfits folder goes to Drive's bin. Your sheet isn't changed.") },
+            title = { Text("Delete this photo?") },
+            text = { Text("It's removed from the app, and its copy in your Outfits folder goes to Drive's bin. Your sheet isn't changed.") },
             confirmButton = { TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Keep") } },
         )
@@ -465,7 +503,7 @@ private fun OutfitDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (outfit.isLinked) "Outfit" else "Link this outfit") },
+        title = { Text(if (garment.isLinked) garment.kind?.label ?: "Photo" else "Name this photo") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
@@ -475,17 +513,37 @@ private fun OutfitDialog(
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
-                    OutfitImage(file, Modifier.fillMaxSize().padding(6.dp))
+                    GarmentImage(file, Modifier.fillMaxSize().padding(6.dp))
                 }
-                ChoiceField(label = RoutineField.SHIRT.label, value = shirt, options = shirtOptions, onValueChange = { shirt = it })
-                ChoiceField(label = RoutineField.PANT.label, value = pant, options = pantOptions, onValueChange = { pant = it })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GarmentKind.entries.forEach { option ->
+                        FilterChip(
+                            selected = kind == option,
+                            onClick = {
+                                if (kind != option) name = ""
+                                kind = option
+                            },
+                            label = { Text("${option.emoji} ${option.label}") },
+                        )
+                    }
+                }
+                val chosen = kind
+                if (chosen != null) {
+                    ChoiceField(
+                        label = chosen.field.label,
+                        value = name,
+                        options = if (chosen == GarmentKind.SHIRT) shirtOptions else pantOptions,
+                        onValueChange = { name = it },
+                    )
+                }
                 TextButton(onClick = { confirmingDelete = true }) {
-                    Text("Delete outfit", color = MaterialTheme.colorScheme.error)
+                    Text("Delete photo", color = MaterialTheme.colorScheme.error)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(shirt, pant) }, enabled = shirt.isNotBlank() && pant.isNotBlank()) { Text("Save") }
+            val chosen = kind
+            TextButton(onClick = { if (chosen != null) onSave(chosen, name) }, enabled = chosen != null && name.isNotBlank()) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

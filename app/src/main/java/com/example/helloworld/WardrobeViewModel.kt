@@ -29,13 +29,13 @@ sealed interface BackupState {
 }
 
 /**
- * Your outfit photos: kept on the phone, backed up to Google Drive, and queued by when you last
- * wore each one (from the Shirt and Pant columns of your Daily Routines sheet).
+ * Your shirt and pant photos: kept on the phone, backed up to Google Drive, and queued by when
+ * you last wore each one (from the Shirt and Pant columns of your Daily Routines sheet).
  */
 class WardrobeViewModel(application: Application) : AndroidViewModel(application) {
 
-    /** Every outfit, or null until the saved list is read. */
-    var outfits by mutableStateOf<List<Outfit>?>(null)
+    /** Every shirt and pant photo, or null until the saved list is read. */
+    var garments by mutableStateOf<List<Garment>?>(null)
         private set
 
     /** Shirt and Pant per day, from the sheet plus days saved since. */
@@ -67,23 +67,23 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
     private val saving = Mutex()
     private val backingUp = Mutex()
 
-    /** Outfits whose photos aren't on Drive yet. */
-    val waitingForBackup: Int get() = outfits.orEmpty().count { it.driveId == null }
+    /** Photos that aren't on Drive yet. */
+    val waitingForBackup: Int get() = garments.orEmpty().count { it.driveId == null }
 
-    /** The linked outfits, worn longest ago first. */
-    fun queue(): List<QueuedOutfit> = WardrobeQueue.order(outfits.orEmpty(), history)
+    /** The linked shirts (or pants), worn longest ago first. */
+    fun queue(kind: GarmentKind): List<QueuedGarment> = WardrobeQueue.order(garments.orEmpty(), history, kind)
 
-    fun photoFile(outfit: Outfit) = store.photoFile(outfit.photo)
+    fun photoFile(garment: Garment) = store.photoFile(garment.photo)
 
     init {
         viewModelScope.launch {
             val saved = store.load()
             pendingDeletes = saved.pendingDeletes
-            outfits = saved.outfits
-            if (saved.outfits.isNotEmpty()) {
+            garments = saved.garments
+            if (saved.garments.isNotEmpty()) {
                 loadHistory()
                 // Finish a backup that didn't complete last time, without popping up Google's consent page.
-                if (saved.outfits.any { it.driveId == null } || pendingDeletes.isNotEmpty()) backUp(quiet = true, askConsent = false)
+                if (saved.garments.any { it.driveId == null } || pendingDeletes.isNotEmpty()) backUp(quiet = true, askConsent = false)
             }
         }
     }
@@ -113,8 +113,8 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         history = if (worn.shirt.isEmpty() && worn.pant.isEmpty()) history - date else history + (date to worn)
     }
 
-    /** Adds picked photos as new outfits, in the order picked, then backs them up. */
-    fun addPhotos(uris: List<Uri>) {
+    /** Adds picked photos as new shirts (or pants), in the order picked, then backs them up. */
+    fun addPhotos(uris: List<Uri>, kind: GarmentKind) {
         if (uris.isEmpty()) return
         importing = true
         viewModelScope.launch {
@@ -123,12 +123,13 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
                 val start = System.currentTimeMillis()
                 for ((i, uri) in uris.withIndex()) {
                     val photo = store.importPhoto(uri)
-                    change { it + Outfit(id = UUID.randomUUID().toString(), photo = photo, addedAt = start + i) }
+                    change { it + Garment(id = UUID.randomUUID().toString(), photo = photo, kind = kind, addedAt = start + i) }
                     added++
                 }
+                val what = kind.label.lowercase()
                 messageChannel.send(
-                    if (added == 1) "Added 1 outfit. Tap it to link its shirt and pant."
-                    else "Added $added outfits. Tap each one to link its shirt and pant."
+                    if (added == 1) "Added 1 $what. Tap it to pick its name from your sheet."
+                    else "Added $added ${kind.plural.lowercase()}. Tap each one to pick its $what name from your sheet."
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -144,19 +145,20 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun link(id: String, shirt: String, pant: String) {
+    /** Sets whether a photo is a shirt or a pant, and its name from the sheet's dropdown. */
+    fun link(id: String, kind: GarmentKind, name: String) {
         viewModelScope.launch {
-            change { list -> list.map { if (it.id == id) it.copy(shirt = shirt.trim(), pant = pant.trim()) else it } }
+            change { list -> list.map { if (it.id == id) it.copy(kind = kind, name = name.trim()) else it } }
             backUp(quiet = true, askConsent = false)
         }
     }
 
     fun delete(id: String) {
         viewModelScope.launch {
-            val outfit = outfits.orEmpty().firstOrNull { it.id == id } ?: return@launch
-            outfit.driveId?.let { pendingDeletes = pendingDeletes + it }
+            val garment = garments.orEmpty().firstOrNull { it.id == id } ?: return@launch
+            garment.driveId?.let { pendingDeletes = pendingDeletes + it }
             change { list -> list.filterNot { it.id == id } }
-            store.deletePhoto(outfit.photo)
+            store.deletePhoto(garment.photo)
             backUp(quiet = true, askConsent = false)
         }
     }
@@ -165,7 +167,7 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { backUp(quiet = false, askConsent = true) }
     }
 
-    /** Brings the outfits back from Google Drive (on a new phone). */
+    /** Brings the photos back from Google Drive (on a new phone). */
     fun restore() {
         if (restoring) return
         restoring = true
@@ -183,11 +185,11 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         try {
             val restored = WardrobeBackup(DriveApi(token), store).restore()
             if (restored == null) {
-                messageChannel.send("No outfits backed up in Google Drive yet.")
+                messageChannel.send("No clothes backed up in Google Drive yet.")
                 return
             }
             change { current -> current + restored.filter { r -> current.none { it.id == r.id } } }
-            messageChannel.send("Restored ${restored.size} outfits from Google Drive ✓")
+            messageChannel.send("Restored ${restored.size} photos from Google Drive ✓")
             loadHistory()
         } catch (e: CancellationException) {
             throw e
@@ -206,18 +208,18 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun backUpWith(token: String, quiet: Boolean) = backingUp.withLock {
-        val start = outfits ?: return@withLock
+        val start = garments ?: return@withLock
         backup = BackupState.Running
         try {
             val deletes = pendingDeletes
-            // Outfits may change while photos upload, so only the Drive ids and names are copied over.
+            // The list may change while photos upload, so only the Drive ids and names are copied over.
             val done = WardrobeBackup(DriveApi(token), store).backUp(start, deletes) { uploaded ->
                 change { current -> withDriveIds(current, uploaded) }
             }
             pendingDeletes = pendingDeletes - deletes.toSet()
             change { current -> withDriveIds(current, done) }
             backup = BackupState.Idle
-            if (!quiet) messageChannel.send("Outfits backed up to Google Drive ✓")
+            if (!quiet) messageChannel.send("Clothes backed up to Google Drive ✓")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -225,9 +227,9 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun withDriveIds(current: List<Outfit>, from: List<Outfit>): List<Outfit> = current.map { outfit ->
-        val backedUp = from.firstOrNull { it.id == outfit.id } ?: return@map outfit
-        outfit.copy(driveId = backedUp.driveId ?: outfit.driveId, driveName = backedUp.driveName ?: outfit.driveName)
+    private fun withDriveIds(current: List<Garment>, from: List<Garment>): List<Garment> = current.map { garment ->
+        val backedUp = from.firstOrNull { it.id == garment.id } ?: return@map garment
+        garment.copy(driveId = backedUp.driveId ?: garment.driveId, driveName = backedUp.driveName ?: garment.driveName)
     }
 
     /**
@@ -269,7 +271,7 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 if (resultCode != Activity.RESULT_OK || data == null) {
-                    backup = BackupState.Failed("Drive access wasn't allowed, so your outfit photos aren't backed up yet.")
+                    backup = BackupState.Failed("Drive access wasn't allowed, so your clothes photos aren't backed up yet.")
                     return@launch
                 }
                 val token = googleAuth.client.getAuthorizationResultFromIntent(data).accessToken
@@ -283,10 +285,10 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Changes the outfit list and saves it on the phone straight away. */
-    private suspend fun change(update: (List<Outfit>) -> List<Outfit>) = saving.withLock {
-        val next = update(outfits.orEmpty())
-        outfits = next
+    /** Changes the list and saves it on the phone straight away. */
+    private suspend fun change(update: (List<Garment>) -> List<Garment>) = saving.withLock {
+        val next = update(garments.orEmpty())
+        garments = next
         store.save(next, pendingDeletes)
     }
 }
