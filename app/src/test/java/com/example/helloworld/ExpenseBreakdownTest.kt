@@ -70,6 +70,15 @@ class ExpenseBreakdownTest {
     }
 
     @Test
+    fun openingAModeListsWhatWasPaidWithIt() {
+        val stats = ExpenseStats(data, YearMonth.of(2026, 11), includeFamily = false, wholeYear = false)
+        assertEquals(listOf("Food/Groceries"), stats.entriesPaidWith("UPI").map { it.category })
+        assertEquals(listOf("Transport"), stats.entriesPaidWith("Cash").map { it.category })
+        // Bank only had salary (income) and Rewards/Interests, neither of which is spending.
+        assertEquals(emptyList<Transaction>(), stats.entriesPaidWith("Bank"))
+    }
+
+    @Test
     fun incomeCategoryNames() {
         assertTrue(isIncomeCategory("Rewards/Interests/Investments"))
         assertTrue(isIncomeCategory(" rewards "))

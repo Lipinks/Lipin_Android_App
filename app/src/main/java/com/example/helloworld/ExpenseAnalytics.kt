@@ -99,9 +99,13 @@ class ExpenseStats(data: ExpenseData, val month: YearMonth, includeFamily: Boole
     val byMode: List<Share> = shares(scoped) { it.mode }
 
     /** The expenses behind one [byCategory] slice, newest first. */
-    fun entriesIn(category: String): List<Transaction> = scoped
-        .filter { groupName(it.category) == category }
-        .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.time })
+    fun entriesIn(category: String): List<Transaction> = newestFirst(scoped.filter { groupName(it.category) == category })
+
+    /** The expenses behind one [byMode] bar, newest first. */
+    fun entriesPaidWith(mode: String): List<Transaction> = newestFirst(scoped.filter { groupName(it.mode) == mode })
+
+    private fun newestFirst(items: List<Transaction>) =
+        items.sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.time })
 
     private fun groupName(name: String) = name.trim().ifEmpty { "Other" }
 
@@ -130,8 +134,10 @@ fun ExpenseAnalytics(
     val scopeName = if (wholeYear) "2026" else monthName
     val sides = Modifier.padding(horizontal = 16.dp)
     var series by remember { mutableStateOf(MonthlySeries.EXPENSE) }
-    // The category opened in "Where it went", to list its expenses. Stays open across months.
+    // The category opened in "Where it went" and the mode opened in "How you paid", to list their
+    // expenses. They stay open across months.
     var openCategory by remember { mutableStateOf<String?>(null) }
+    var openMode by remember { mutableStateOf<String?>(null) }
     // Swiping sideways on a monthly card shows the month before or after. The breakdowns only
     // follow the month when they're showing one month.
     val swipeMonth = sides.swipeMonths(month, onMonthSelected)
@@ -268,7 +274,9 @@ fun ExpenseAnalytics(
                                 open = isOpen,
                                 onClick = { openCategory = if (isOpen) null else share.name },
                             )
-                            if (isOpen) CategoryEntries(stats.entriesIn(share.name), colors[i])
+                            if (isOpen) {
+                                ExpenseList(stats.entriesIn(share.name), colors[i]) { it.mode.trim() }
+                            }
                         }
                     }
                 }
@@ -281,8 +289,22 @@ fun ExpenseAnalytics(
                     EmptyNote("No expenses for $scopeName.")
                 } else {
                     val largest = stats.byMode.first().amount
+                    if (stats.byMode.none { it.name == openMode }) {
+                        Text(
+                            text = "Tap a mode to see its expenses",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     stats.byMode.forEach { share ->
-                        ShareBar(share, largest, colorFor(share.name, data.modes))
+                        val isOpen = share.name == openMode
+                        val color = colorFor(share.name, data.modes)
+                        Column {
+                            ShareBar(share, largest, color, open = isOpen, onClick = { openMode = if (isOpen) null else share.name })
+                            if (isOpen) {
+                                ExpenseList(stats.entriesPaidWith(share.name), color) { "${categoryEmoji(it.category)} ${it.category.trim()}" }
+                            }
+                        }
                     }
                 }
             }
@@ -441,9 +463,12 @@ private fun LegendRow(color: Color, label: String, amount: Double, percent: Doub
 private val ENTRY_DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 private val ENTRY_CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 
-/** The expenses in an opened category, newest first, with a line in the category's colour. */
+/**
+ * The expenses behind an opened category or mode, newest first, with a line in its colour.
+ * [detail] is the extra fact for each line: the mode under a category, the category under a mode.
+ */
 @Composable
-private fun CategoryEntries(entries: List<Transaction>, color: Color) {
+private fun ExpenseList(entries: List<Transaction>, color: Color, detail: (Transaction) -> String) {
     Column(
         modifier = Modifier
             .padding(start = 11.dp, top = 4.dp, bottom = 4.dp)
@@ -469,7 +494,7 @@ private fun CategoryEntries(entries: List<Transaction>, color: Color) {
                         text = listOfNotNull(
                             t.date.format(ENTRY_DAY),
                             t.time?.format(ENTRY_CLOCK),
-                            t.mode.trim().takeIf { it.isNotEmpty() },
+                            detail(t).trim().takeIf { it.isNotEmpty() },
                             "Fam.".takeIf { t.family },
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
@@ -485,11 +510,24 @@ private fun CategoryEntries(entries: List<Transaction>, color: Color) {
 
 /** A labelled horizontal bar, sized against the largest share. */
 @Composable
-private fun ShareBar(share: Share, largest: Double, color: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row {
+private fun ShareBar(share: Share, largest: Double, color: Color, open: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (open) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .clickable(onClickLabel = if (open) "Hide expenses" else "Show expenses", onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(share.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(formatMoney(share.amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Icon(
+                imageVector = if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp).size(18.dp),
+            )
         }
         Box(
             Modifier
