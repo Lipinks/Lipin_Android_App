@@ -210,7 +210,7 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         backup = BackupState.Running
         try {
             val deletes = pendingDeletes
-            // Outfits may change while photos upload, so only the new Drive ids are copied over.
+            // Outfits may change while photos upload, so only the Drive ids and names are copied over.
             val done = WardrobeBackup(DriveApi(token), store).backUp(start, deletes) { uploaded ->
                 change { current -> withDriveIds(current, uploaded) }
             }
@@ -226,7 +226,8 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun withDriveIds(current: List<Outfit>, from: List<Outfit>): List<Outfit> = current.map { outfit ->
-        if (outfit.driveId != null) outfit else outfit.copy(driveId = from.firstOrNull { it.id == outfit.id }?.driveId)
+        val backedUp = from.firstOrNull { it.id == outfit.id } ?: return@map outfit
+        outfit.copy(driveId = backedUp.driveId ?: outfit.driveId, driveName = backedUp.driveName ?: outfit.driveName)
     }
 
     /**

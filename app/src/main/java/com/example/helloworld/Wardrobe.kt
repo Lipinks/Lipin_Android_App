@@ -18,6 +18,8 @@ data class Outfit(
     val pant: String = "",
     /** The photo's Google Drive file, or null until it's backed up. */
     val driveId: String? = null,
+    /** The photo's file name on Drive, to rename it when its Shirt or Pant changes. */
+    val driveName: String? = null,
     /** When it was added. Outfits never worn keep this order at the front of the queue. */
     val addedAt: Long = 0,
 ) {
@@ -83,6 +85,7 @@ object WardrobeJson {
                     .put("shirt", o.shirt)
                     .put("pant", o.pant)
                     .put("driveId", o.driveId ?: JSONObject.NULL)
+                    .put("driveName", o.driveName ?: JSONObject.NULL)
                     .put("addedAt", o.addedAt)
             )
         }
@@ -106,6 +109,7 @@ object WardrobeJson {
                 shirt = o.optString("shirt"),
                 pant = o.optString("pant"),
                 driveId = if (o.isNull("driveId")) null else o.optString("driveId").takeIf { it.isNotBlank() },
+                driveName = if (o.isNull("driveName")) null else o.optString("driveName").takeIf { it.isNotBlank() },
                 addedAt = o.optLong("addedAt"),
             )
         }

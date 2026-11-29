@@ -456,7 +456,7 @@ private fun OutfitDialog(
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
             title = { Text("Delete this outfit?") },
-            text = { Text("Its photo is removed from the app and from the Google Drive backup. Your sheet isn't changed.") },
+            text = { Text("Its photo is removed from the app, and its copy in your Outfits folder goes to Drive's bin. Your sheet isn't changed.") },
             confirmButton = { TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Keep") } },
         )

@@ -11,16 +11,20 @@ import java.net.URL
 /** A Google Drive API error, with its HTTP code. */
 class DriveApiException(val httpCode: Int, message: String) : Exception(message)
 
-/**
- * The few Google Drive calls the wardrobe backup needs. With the drive.file permission the app
- * only ever sees files it created itself, never the rest of your Drive.
- */
+/** The few Google Drive calls the outfit backup needs. Nothing is ever deleted for good: it goes to the bin. */
 class DriveApi(private val token: String) {
 
-    /** The folder named [name] that this app made, or null. */
-    suspend fun findFolder(name: String): String? =
-        find("name = '${escape(name)}' and mimeType = '$FOLDER_TYPE' and trashed = false")
+    /**
+     * Your folder named [name]: the one at the top of My Drive if there is one, otherwise the
+     * most recently changed one you own. Null if there's none.
+     */
+    suspend fun findFolder(name: String): String? {
+        val folder = "name = '${escape(name)}' and mimeType = '$FOLDER_TYPE' and trashed = false"
+        return find("$folder and 'root' in parents")
+            ?: find("$folder and 'me' in owners", orderBy = "modifiedTime desc")
+    }
 
+    /** Makes a folder at the top of My Drive. */
     suspend fun createFolder(name: String): String =
         googleRequest("POST", FILES, token, listOf("fields" to "id"), JSONObject().put("name", name).put("mimeType", FOLDER_TYPE), ::DriveApiException)
             .getString("id")
@@ -50,20 +54,36 @@ class DriveApi(private val token: String) {
 
     suspend fun download(id: String): ByteArray = send("GET", "$FILES/$id?alt=media", null, null)
 
-    /** Deletes a file. One that's already gone counts as deleted. */
-    suspend fun delete(id: String) {
+    suspend fun rename(id: String, name: String) = patch(id, JSONObject().put("name", name))
+
+    /** Moves a file to Drive's bin, where you can still get it back. One that's gone counts as done. */
+    suspend fun trash(id: String) = ignoreMissing { patch(id, JSONObject().put("trashed", true)) }
+
+    /** Moves a file from one folder to another. One that's gone counts as done. */
+    suspend fun move(id: String, from: String, to: String) = ignoreMissing {
+        patch(id, JSONObject(), "&addParents=${escapeUrl(to)}&removeParents=${escapeUrl(from)}")
+    }
+
+    private suspend fun patch(id: String, changes: JSONObject, extra: String = "") {
+        send("PATCH", "$FILES/$id?fields=id$extra", "application/json; charset=UTF-8", changes.toString().toByteArray())
+    }
+
+    private suspend fun ignoreMissing(action: suspend () -> Unit) {
         try {
-            googleRequest("DELETE", "$FILES/$id", token, error = ::DriveApiException)
+            action()
         } catch (e: DriveApiException) {
             if (e.httpCode != 404) throw e
         }
     }
 
-    private suspend fun find(query: String): String? =
-        googleRequest("GET", FILES, token, listOf("q" to query, "spaces" to "drive", "fields" to "files(id)"), error = ::DriveApiException)
-            .optJSONArray("files")?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
+    private suspend fun find(query: String, orderBy: String? = null): String? =
+        googleRequest(
+            "GET", FILES, token,
+            listOfNotNull("q" to query, "spaces" to "drive", "fields" to "files(id)", orderBy?.let { "orderBy" to it }),
+            error = ::DriveApiException,
+        ).optJSONArray("files")?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
 
-    /** A request with a raw body and a raw reply, for uploads and downloads. */
+    /** A request with a raw body and a raw reply, for uploads, downloads and changes. */
     private suspend fun send(method: String, url: String, contentType: String?, body: ByteArray?): ByteArray =
         withContext(Dispatchers.IO) {
             val connection = URL(url).openConnection() as HttpURLConnection
@@ -98,6 +118,8 @@ class DriveApi(private val token: String) {
 
     private fun escape(text: String) = text.replace("\\", "\\\\").replace("'", "\\'")
 
+    private fun escapeUrl(text: String) = android.net.Uri.encode(text)
+
     private companion object {
         const val FILES = "https://www.googleapis.com/drive/v3/files"
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
@@ -106,29 +128,41 @@ class DriveApi(private val token: String) {
 }
 
 /**
- * Backs up the outfit photos and list to a "Lipin Wardrobe" folder in your Google Drive, and
- * brings them back on a new phone.
+ * Backs up the outfit photos and list to your "Outfits" folder in Google Drive, and brings them
+ * back on a new phone. Photos are named after their Shirt and Pant, like "Blue check + Grey chinos.webp".
  */
 class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore) {
 
     /**
-     * Deletes [pendingDeletes] on Drive, uploads photos that aren't there yet, and saves the
-     * outfit list as outfits.json. [onUploaded] gets the list after each photo, so a backup
-     * that stops halfway doesn't upload the same photos again.
+     * Bins [pendingDeletes], uploads photos that aren't on Drive yet, renames ones whose Shirt or
+     * Pant changed, and saves the outfit list. [onProgress] gets the list after each photo, so a
+     * backup that stops halfway doesn't upload the same photos again.
      */
     suspend fun backUp(
         outfits: List<Outfit>,
         pendingDeletes: List<String>,
-        onUploaded: suspend (List<Outfit>) -> Unit,
+        onProgress: suspend (List<Outfit>) -> Unit,
     ): List<Outfit> {
         val folder = drive.findFolder(FOLDER) ?: drive.createFolder(FOLDER)
-        pendingDeletes.forEach { drive.delete(it) }
+        moveFromOldFolder(outfits, folder)
+        pendingDeletes.forEach { drive.trash(it) }
         var current = outfits
         for (outfit in outfits) {
-            if (outfit.driveId != null) continue
-            val id = drive.upload(outfit.photo, PHOTO_TYPE, store.readPhoto(outfit.photo), folder)
-            current = current.map { if (it.id == outfit.id) it.copy(driveId = id) else it }
-            onUploaded(current)
+            val name = driveName(outfit)
+            suspend fun uploadIt() = outfit.copy(driveId = drive.upload(name, PHOTO_TYPE, store.readPhoto(outfit.photo), folder), driveName = name)
+            val updated = when {
+                outfit.driveId == null -> uploadIt()
+                outfit.driveName != name -> try {
+                    drive.rename(outfit.driveId, name)
+                    outfit.copy(driveName = name)
+                } catch (e: DriveApiException) {
+                    // Deleted from Drive by hand: upload it again.
+                    if (e.httpCode == 404) uploadIt() else throw e
+                }
+                else -> continue
+            }
+            current = current.map { if (it.id == outfit.id) updated else it }
+            onProgress(current)
         }
         val list = WardrobeJson.encode(current).toByteArray()
         val listId = drive.findFile(LIST, folder)
@@ -138,8 +172,9 @@ class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore
 
     /** The outfits saved on Drive, with their photos downloaded, or null if there's no backup. */
     suspend fun restore(): List<Outfit>? {
-        val folder = drive.findFolder(FOLDER) ?: return null
-        val listId = drive.findFile(LIST, folder) ?: return null
+        val listId = drive.findFolder(FOLDER)?.let { drive.findFile(LIST, it) }
+            ?: drive.findFolder(OLD_FOLDER)?.let { drive.findFile(OLD_LIST, it) }
+            ?: return null
         val outfits = WardrobeJson.decode(String(drive.download(listId))).outfits
         return outfits.filter { outfit ->
             val id = outfit.driveId ?: return@filter false
@@ -148,10 +183,25 @@ class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore
         }
     }
 
+    /** The first version backed up to its own "Lipin Wardrobe" folder: move those photos over, then bin it. */
+    private suspend fun moveFromOldFolder(outfits: List<Outfit>, folder: String) {
+        val old = drive.findFolder(OLD_FOLDER) ?: return
+        outfits.mapNotNull { it.driveId }.forEach { drive.move(it, from = old, to = folder) }
+        drive.trash(old)
+    }
+
     companion object {
-        const val FOLDER = "Lipin Wardrobe"
-        private const val LIST = "outfits.json"
+        const val FOLDER = "Outfits"
+        private const val LIST = "Lipin outfits.json"
+        private const val OLD_FOLDER = "Lipin Wardrobe"
+        private const val OLD_LIST = "outfits.json"
         private const val PHOTO_TYPE = "image/webp"
+
+        /** "Blue check + Grey chinos.webp", or "Outfit 1a2b3c4d.webp" until it's linked. */
+        fun driveName(outfit: Outfit): String {
+            val name = if (outfit.isLinked) "${outfit.shirt.trim()} + ${outfit.pant.trim()}" else "Outfit ${outfit.id.take(8)}"
+            return name.replace('/', '-') + ".webp"
+        }
     }
 }
 

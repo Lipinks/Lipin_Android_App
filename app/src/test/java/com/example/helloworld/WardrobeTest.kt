@@ -57,12 +57,20 @@ class WardrobeTest {
 
     @Test
     fun outfitListSurvivesSavingAndLoading() {
-        val outfits = listOf(blueChinos.copy(driveId = "drive123"), unlinked)
+        val outfits = listOf(blueChinos.copy(driveId = "drive123", driveName = "Blue check + Grey chinos.webp"), unlinked)
         val saved = WardrobeJson.decode(WardrobeJson.encode(outfits, pendingDeletes = listOf("old1")))
         assertEquals(outfits, saved.outfits)
         assertEquals(listOf("old1"), saved.pendingDeletes)
         assertEquals(emptyList<Outfit>(), WardrobeJson.decode("not json").outfits)
         assertTrue(blueChinos.isLinked)
         assertFalse(unlinked.isLinked)
+    }
+
+    @Test
+    fun drivePhotoNamesFollowShirtAndPant() {
+        assertEquals("Blue check + Grey chinos.webp", WardrobeBackup.driveName(blueChinos))
+        assertEquals("Outfit 1a2b3c4d.webp", WardrobeBackup.driveName(Outfit("1a2b3c4d-ffff", "x.webp")))
+        // A slash would look like a folder in the name.
+        assertEquals("Navy-blue tee + Jeans.webp", WardrobeBackup.driveName(Outfit("z", "z.webp", "Navy/blue tee", "Jeans")))
     }
 }
