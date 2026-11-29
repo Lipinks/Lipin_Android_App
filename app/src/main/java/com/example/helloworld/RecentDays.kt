@@ -14,7 +14,7 @@ object RecentDays {
         (COUNT downTo 1).map { today.minusDays(it.toLong()) }.filter { SheetConfig.isInRange(it) }
 
     /**
-     * The days in [dates] whose progress fields (12 on weekdays, wake up and sleep on weekends)
+     * The days in [dates] whose progress fields (14 on weekdays; wake up, T-shirt, shorts and sleep on weekends)
      * aren't all filled. Days without a row in the sheet are left out.
      */
     fun incomplete(entries: Map<LocalDate, DayEntry>, dates: List<LocalDate>): List<IncompleteDay> =

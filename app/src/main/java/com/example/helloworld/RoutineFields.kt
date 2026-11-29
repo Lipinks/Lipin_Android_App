@@ -114,13 +114,17 @@ data class DayEntry(
         fun progressFields(date: LocalDate): List<RoutineField> =
             if (isWeekend(date)) WEEKEND_PROGRESS_FIELDS else PROGRESS_FIELDS
 
-        /** On a Saturday or Sunday only wake up and sleep count. */
-        private val WEEKEND_PROGRESS_FIELDS: List<RoutineField> = listOf(RoutineField.WAKE_UP, RoutineField.SLEEP)
+        /** On a Saturday or Sunday only wake up, T-shirt, shorts and sleep count. */
+        private val WEEKEND_PROGRESS_FIELDS: List<RoutineField> = listOf(
+            RoutineField.WAKE_UP,
+            RoutineField.T_SHIRT, RoutineField.SHORTS,
+            RoutineField.SLEEP,
+        )
 
         /**
-         * The 12 entries the progress bar tracks: wake up, office in/out with transport,
-         * lunch and snack times, outfit and sleep. Game, cycling, book, remarks and movies
-         * don't count.
+         * The 14 entries the progress bar tracks: wake up, office in/out with transport,
+         * lunch and snack times, office outfit (shirt, pant), home outfit (T-shirt, shorts) and
+         * sleep. Game, cycling, book, remarks and movies don't count.
          */
         private val PROGRESS_FIELDS: List<RoutineField> = listOf(
             RoutineField.WAKE_UP,
@@ -129,6 +133,7 @@ data class DayEntry(
             RoutineField.SNACKS_FROM, RoutineField.SNACKS_TO,
             RoutineField.OFFICE_OUT, RoutineField.TRANSPORT_HOME,
             RoutineField.SHIRT, RoutineField.PANT,
+            RoutineField.T_SHIRT, RoutineField.SHORTS,
             RoutineField.SLEEP,
         )
     }

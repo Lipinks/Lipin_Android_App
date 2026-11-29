@@ -34,15 +34,18 @@ class RecentDaysTest {
         entries.remove(day(11, 25))
 
         assertEquals(
-            listOf(IncompleteDay(day(11, 24), 11, 12), IncompleteDay(day(11, 28), 1, 2)),
+            listOf(IncompleteDay(day(11, 24), 13, 14), IncompleteDay(day(11, 28), 1, 4)),
             RecentDays.incomplete(entries, window),
         )
     }
 
     @Test
-    fun weekendNeedsOnlyWakeUpAndSleep() {
+    fun weekendNeedsWakeUpHomeOutfitAndSleep() {
         val sunday = day(11, 22)
         val entry = DayEntry().withTime(RoutineField.WAKE_UP, LocalTime.of(8, 0)).withTime(RoutineField.SLEEP, LocalTime.of(23, 0))
-        assertEquals(emptyList<IncompleteDay>(), RecentDays.incomplete(mapOf(sunday to entry), listOf(sunday)))
+        // Without the T-shirt and shorts the day isn't complete.
+        assertEquals(listOf(IncompleteDay(sunday, 2, 4)), RecentDays.incomplete(mapOf(sunday to entry), listOf(sunday)))
+        val dressed = entry.withText(RoutineField.T_SHIRT, "Orange").withText(RoutineField.SHORTS, "Grey - Checked")
+        assertEquals(emptyList<IncompleteDay>(), RecentDays.incomplete(mapOf(sunday to dressed), listOf(sunday)))
     }
 }
