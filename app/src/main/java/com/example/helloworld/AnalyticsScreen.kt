@@ -16,30 +16,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -47,91 +33,51 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-
-private val WAKE_UP_COLOR = Color(0xFFF59E0B)
-private val SLEEP_COLOR = Color(0xFF6366F1)
-private val OFFICE_IN_COLOR = Color(0xFF14B8A6)
-private val OFFICE_OUT_COLOR = Color(0xFFF43F5E)
-private val SLEEP_HOURS_COLOR = Color(0xFF8B5CF6)
+import kotlinx.coroutines.flow.map
 
 private val LAST_HAPPY_DATE = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
 
 /** Month-by-month charts and summaries, read from the DR 2026 tab. Never changes the sheet. */
 @Composable
 fun AnalyticsScreen(viewModel: AnalyticsViewModel) {
-    Scaffold(
-        topBar = { AnalyticsHeader(refreshing = viewModel.refreshing, onRefresh = viewModel::reload) },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            when (val state = viewModel.state) {
-                AnalyticsState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                is AnalyticsState.Failed -> MessageCard(
-                    emoji = "⚠️",
-                    title = "Couldn't load analytics",
-                    body = state.message,
-                    actionLabel = "Try again",
-                    onAction = viewModel::reload,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-                is AnalyticsState.Ready -> {
-                    val month = viewModel.month
-                    val stats = remember(state.records, month) {
-                        MonthStats(month, state.records, SheetConfig.logicalToday())
-                    }
-                    AnalyticsContent(stats = stats, error = viewModel.error, onMonthSelected = viewModel::selectMonth)
-                }
+    PageFrame(
+        header = {
+            PageHeader(
+                title = "Routine analytics",
+                actions = {
+                    RefreshButton(viewModel.refreshing && viewModel.state is AnalyticsState.Ready, viewModel::reload)
+                    SettingsButton()
+                },
+            ) {
+                MonthStrip(viewModel.month, onSelect = { month -> if (month != null) viewModel.selectMonth(month) })
             }
-        }
-    }
-}
-
-@Composable
-private fun AnalyticsHeader(refreshing: Boolean, onRefresh: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Brush.linearGradient(HeaderGradient))
-            .statusBarsPadding()
-            .padding(start = 24.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
+        },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("✏️ Routines", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
-                Text(
-                    text = "Analytics",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-            }
-            if (refreshing) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(12.dp)
-                        .size(24.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Reload from sheet", tint = Color.White)
+        when (val state = viewModel.state) {
+            AnalyticsState.Loading -> LoadingCards(heights = listOf(170.dp, 230.dp, 230.dp, 230.dp))
+            is AnalyticsState.Failed -> MessageCard(
+                emoji = "⚠️",
+                title = "Couldn't load analytics",
+                body = state.message,
+                actionLabel = "Try again",
+                onAction = viewModel::reload,
+            )
+            is AnalyticsState.Ready -> {
+                val month = viewModel.month
+                val stats = remember(state.records, month) {
+                    MonthStats(month, state.records, SheetConfig.logicalToday())
                 }
+                AnalyticsContent(stats = stats, error = viewModel.error, onMonthSelected = viewModel::selectMonth)
             }
-            SettingsButton()
         }
     }
 }
@@ -139,53 +85,62 @@ private fun AnalyticsHeader(refreshing: Boolean, onRefresh: () -> Unit) {
 @Composable
 private fun AnalyticsContent(stats: MonthStats, error: String?, onMonthSelected: (YearMonth) -> Unit) {
     val monthName = stats.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-    val sides = Modifier.padding(horizontal = 16.dp)
+    val lipin = MaterialTheme.lipin
     // Swiping sideways on a monthly chart or the calendar shows the month before or after.
-    val swipeMonth = sides.swipeMonths(stats.month, onMonthSelected)
+    val swipeMonth = Modifier.swipeMonths(stats.month, onMonthSelected)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = SCREEN_SIDE, top = 4.dp, end = SCREEN_SIDE, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { MonthPicker(selected = stats.month, onSelect = onMonthSelected) }
-        if (error != null) {
-            item {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = sides.fillMaxWidth(),
-                ) {
-                    Text("Couldn't refresh, showing earlier data. $error", modifier = Modifier.padding(16.dp))
-                }
-            }
-        }
-        item { StatTiles(stats = stats, modifier = sides) }
-        item { ChartCard("⏰", "Wake-up time", stats.wakeUp, stats.month, ChartKind.BARS, WAKE_UP_COLOR, swipeMonth) }
-        item { ChartCard("🌙", "Sleep time", stats.sleep, stats.month, ChartKind.BARS, SLEEP_COLOR, swipeMonth) }
-        item {
+        if (error != null) item(key = "error") { ErrorBanner(error) }
+        item(key = "averages") { Averages(stats) }
+        item(key = "wake up", contentType = "chart") { ChartCard("⏰", "Wake-up time", stats.wakeUp, stats.month, lipin.wakeUp, swipeMonth) }
+        item(key = "sleep", contentType = "chart") { ChartCard("🌙", "Sleep time", stats.sleep, stats.month, lipin.sleep, swipeMonth) }
+        item(key = "sleep hours", contentType = "chart") {
             ChartCard(
                 emoji = "🛌",
                 title = "Sleep hours",
                 points = stats.sleepHours,
                 month = stats.month,
-                kind = ChartKind.BARS,
-                color = SLEEP_HOURS_COLOR,
+                color = lipin.sleepHours,
                 modifier = swipeMonth,
                 axisLabel = ::formatHoursAxis,
                 valueLabel = ::formatDuration,
             )
         }
-        item { ChartCard("🏢", "Office check-in", stats.officeIn, stats.month, ChartKind.BARS, OFFICE_IN_COLOR, swipeMonth) }
-        item { ChartCard("🏠", "Office check-out", stats.officeOut, stats.month, ChartKind.BARS, OFFICE_OUT_COLOR, swipeMonth) }
-        item { HappyCard(stats = stats, monthName = monthName, modifier = sides) }
-        item { HappyCalendar(stats = stats, monthName = monthName, today = SheetConfig.logicalToday(), modifier = swipeMonth) }
-        item { SeCard(stats = stats, monthName = monthName, modifier = sides) }
+        item(key = "office in", contentType = "chart") { ChartCard("🏢", "Office check-in", stats.officeIn, stats.month, lipin.officeIn, swipeMonth) }
+        item(key = "office out", contentType = "chart") { ChartCard("🏠", "Office check-out", stats.officeOut, stats.month, lipin.officeOut, swipeMonth) }
+        item(key = "happy") { HappyCard(stats, monthName) }
+        item(key = "calendar") { HappyCalendar(stats, monthName, SheetConfig.logicalToday(), swipeMonth) }
+        item(key = "se") { SeCard(stats, monthName) }
     }
 }
 
-private val HAPPY_COLOR = Color(0xFFF59E0B).copy(alpha = 0.28f)
-private val SE_COLOR = Color(0xFF38BDF8).copy(alpha = 0.30f)
+/** The month's averages and counts, six to a card. */
+@Composable
+private fun Averages(stats: MonthStats) {
+    AppCard(spacing = 16.dp) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Stat(stats.averageOfficeMinutes.asDuration(), "avg in office", Modifier.weight(1f), "💼")
+            Stat(stats.averageActualWorkMinutes.asDuration(), "avg actual work", Modifier.weight(1f), "⌨️")
+            Stat(stats.averageLunchMinutes.asDuration(), "avg lunch", Modifier.weight(1f), "🍱")
+        }
+        RowDivider()
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Stat(stats.averageSnacksMinutes.asDuration(), "avg snacks", Modifier.weight(1f), "🍪")
+            Stat(stats.cyclingDays.toString(), if (stats.cyclingDays == 1) "cycling day" else "cycling days", Modifier.weight(1f), "🚲")
+            Stat(stats.bookDays.toString(), if (stats.bookDays == 1) "reading day" else "reading days", Modifier.weight(1f), "📖")
+        }
+    }
+}
+
+/** 567 → "9h 27m", short enough for three to a row. */
+private fun Int?.asDuration(): String = when {
+    this == null -> "–"
+    this < 60 -> "${this}m"
+    else -> "${this / 60}h ${"%02d".format(this % 60)}m"
+}
 
 /** The selected month as a calendar (Monday first): happy days 😃, SE days ❄️, both side by side. */
 @Composable
@@ -196,40 +151,18 @@ private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate
     val blanksBefore = month.atDay(1).dayOfWeek.value - 1 // Monday = 1
     val weeks = (blanksBefore + month.lengthOfMonth() + 6) / 7
 
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+    Section(
+        emoji = "📅",
+        title = "Happy days in $monthName",
+        modifier = modifier,
+        trailing = { Text("😃 ${happyDates.size}   ❄️ ${seDates.size}", style = MaterialTheme.typography.labelLarge) },
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(HAPPY_COLOR),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("📅", fontSize = 18.sp)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "Happy days in $monthName",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "😃 ${happyDates.size}   ❄️ ${seDates.size}",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
+        Column {
             Row {
                 listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { day ->
                     Text(
                         text = day,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
@@ -244,7 +177,7 @@ private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .aspectRatio(1f)
+                                .aspectRatio(1.05f)
                                 .padding(2.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -268,30 +201,27 @@ private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate
 
 @Composable
 private fun CalendarDay(day: Int, happy: Boolean, se: Boolean, isToday: Boolean, isFuture: Boolean) {
-    val todayRing = if (isToday) {
-        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-    } else {
-        Modifier
-    }
+    val lipin = MaterialTheme.lipin
+    val shape = TILE_SHAPE
     val fill: Brush? = when {
-        happy && se -> Brush.linearGradient(listOf(HAPPY_COLOR, SE_COLOR))
-        happy -> SolidColor(HAPPY_COLOR)
-        se -> SolidColor(SE_COLOR)
+        happy && se -> Brush.linearGradient(listOf(lipin.happy, lipin.se))
+        happy -> SolidColor(lipin.happy)
+        se -> SolidColor(lipin.se)
         else -> null
     }
     val emojis = (if (happy) "😃" else "") + (if (se) "❄️" else "")
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(CircleShape)
+            .clip(shape)
             .then(if (fill != null) Modifier.background(fill) else Modifier)
-            .then(todayRing),
+            .then(if (isToday) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (emojis.isNotEmpty()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(emojis, fontSize = if (happy && se) 11.sp else 14.sp, lineHeight = 16.sp)
-                Text(day.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                Text(emojis, fontSize = if (happy && se) 11.sp else 14.sp, lineHeight = 17.sp)
+                Text(day.toString(), style = MaterialTheme.typography.labelSmall)
             }
         } else {
             Text(
@@ -306,59 +236,11 @@ private fun CalendarDay(day: Int, happy: Boolean, se: Boolean, isToday: Boolean,
 
 /** SE days (column AC) this month, and in the whole year, side by side. */
 @Composable
-private fun SeCard(stats: MonthStats, monthName: String, modifier: Modifier = Modifier) {
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = SE_COLOR.copy(alpha = 0.22f)),
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(vertical = 16.dp, horizontal = 8.dp)
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HappyHalf(
-                emoji = "❄️",
-                value = stats.seDays.toString(),
-                label = "SE day${if (stats.seDays == 1) "" else "s"} in $monthName",
-                note = null,
-                modifier = Modifier.weight(1f),
-            )
-            VerticalDivider(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-            )
-            HappyHalf(
-                emoji = "🗓️",
-                value = stats.yearSeDays.toString(),
-                label = "SE day${if (stats.yearSeDays == 1) "" else "s"} in ${SheetConfig.FIRST_DAY.year}",
-                note = null,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-fun MonthPicker(selected: YearMonth, onSelect: (YearMonth) -> Unit) {
-    val months = remember { (1..12).map { YearMonth.of(SheetConfig.FIRST_DAY.year, it) } }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selected.monthValue - 2).coerceAtLeast(0))
-    // Keep the chosen month in view when it changes by swiping a chart.
-    LaunchedEffect(selected) { listState.animateScrollToItem((selected.monthValue - 2).coerceAtLeast(0)) }
-    LazyRow(
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(months) { month ->
-            FilterChip(
-                selected = month == selected,
-                onClick = { onSelect(month) },
-                label = { Text(month.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)) },
-            )
+private fun SeCard(stats: MonthStats, monthName: String) {
+    Section("❄️", "SE days") {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Stat(stats.seDays.toString(), "in $monthName", Modifier.weight(1f))
+            Stat(stats.yearSeDays.toString(), "in ${SheetConfig.FIRST_DAY.year}", Modifier.weight(1f))
         }
     }
 }
@@ -368,189 +250,98 @@ fun MonthPicker(selected: YearMonth, onSelect: (YearMonth) -> Unit) {
  * without a happy day this month. Below, the longest run of the whole year so far.
  */
 @Composable
-private fun HappyCard(stats: MonthStats, monthName: String, modifier: Modifier = Modifier) {
+private fun HappyCard(stats: MonthStats, monthName: String) {
     val since = stats.daysSinceLastHappy
     val last = stats.lastHappyDay
     val monthRun = stats.longestNonHappyInMonth
     val yearRun = stats.longestNonHappyInYear
-    val dividerColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.15f)
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
+    val ink = Color.White
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(CARD_SHAPE).background(HeroBrush).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(Modifier.padding(vertical = 16.dp, horizontal = 8.dp)) {
-            Row(
-                modifier = Modifier.height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HappyHalf(
-                    emoji = "😃",
-                    value = stats.happyDays.toString(),
-                    label = "happy day${if (stats.happyDays == 1) "" else "s"} in $monthName",
-                    note = null,
-                    modifier = Modifier.weight(1f),
-                )
-                VerticalDivider(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp),
-                    color = dividerColor,
-                )
-                HappyHalf(
-                    emoji = "⏳",
-                    value = when (since) {
-                        null -> "–"
-                        0L -> "Today"
-                        else -> since.toString()
-                    },
-                    label = when (since) {
-                        null -> "no happy days yet in ${SheetConfig.FIRST_DAY.year}"
-                        0L -> "is a happy day 🎉"
-                        1L -> "day since your last happy day"
-                        else -> "days since your last happy day"
-                    },
-                    note = last?.let { "Last: ${it.format(LAST_HAPPY_DATE)}" },
-                    modifier = Modifier.weight(1f),
-                )
-                VerticalDivider(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp),
-                    color = dividerColor,
-                )
-                HappyHalf(
-                    emoji = "😐",
-                    value = monthRun?.days?.toString() ?: "–",
-                    label = "longest run without 😃 in $monthName",
-                    note = monthRun?.let(::formatRun),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            if (yearRun != null) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Longest in ${SheetConfig.FIRST_DAY.year}: ${yearRun.days} day${if (yearRun.days == 1) "" else "s"} " +
-                        "without a happy day (${formatRun(yearRun)})",
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(0.85f),
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("😃", fontSize = 40.sp, lineHeight = 48.sp)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(stats.happyDays.toString(), style = MaterialTheme.typography.displaySmall, color = ink)
+                Text("happy day${if (stats.happyDays == 1) "" else "s"} in $monthName", style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.88f))
             }
         }
-    }
-}
-
-@Composable
-private fun HappyHalf(emoji: String, value: String, label: String, note: String?, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(emoji, fontSize = 26.sp)
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
-        if (note != null) {
-            Text(note, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, modifier = Modifier.alpha(0.8f))
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HappyFigure(
+                value = when (since) {
+                    null -> "–"
+                    0L -> "Today 🎉"
+                    1L -> "1 day"
+                    else -> "$since days"
+                },
+                label = when (since) {
+                    null -> "no happy days yet in ${SheetConfig.FIRST_DAY.year}"
+                    0L -> "is a happy day"
+                    else -> "since your last happy day"
+                },
+                note = last?.let { "Last: ${it.format(LAST_HAPPY_DATE)}" },
+                modifier = Modifier.weight(1f),
+            )
+            HappyFigure(
+                value = monthRun?.days?.let { if (it == 1) "1 day" else "$it days" } ?: "–",
+                label = "longest without 😃 in $monthName",
+                note = monthRun?.let(::formatRun),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (yearRun != null) {
+            Text(
+                text = "Longest in ${SheetConfig.FIRST_DAY.year}: ${yearRun.days} day${if (yearRun.days == 1) "" else "s"} " +
+                    "without a happy day (${formatRun(yearRun)})",
+                style = MaterialTheme.typography.bodySmall,
+                color = ink.copy(alpha = 0.88f),
+            )
         }
     }
 }
 
 @Composable
-private fun StatTiles(stats: MonthStats, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatTile("💼", stats.averageOfficeMinutes.asDuration(), "avg in office", Modifier.weight(1f))
-            StatTile("⌨️", stats.averageActualWorkMinutes.asDuration(), "avg actual work", Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatTile("🍱", stats.averageLunchMinutes.asDuration(), "avg lunch", Modifier.weight(1f))
-            StatTile("🍪", stats.averageSnacksMinutes.asDuration(), "avg snacks", Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatTile("🚲", stats.cyclingDays.toString(), "cycling days", Modifier.weight(1f))
-            StatTile("📖", stats.bookDays.toString(), "reading days", Modifier.weight(1f))
-        }
+private fun HappyFigure(value: String, label: String, note: String?, modifier: Modifier = Modifier) {
+    val ink = Color.White
+    Column(modifier.fillMaxHeight().clip(TILE_SHAPE).background(ink.copy(alpha = 0.13f)).padding(horizontal = 14.dp, vertical = 11.dp)) {
+        Text(value, style = MaterialTheme.typography.titleLarge, color = ink)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.88f))
+        if (note != null) Text(note, style = MaterialTheme.typography.labelSmall, color = ink.copy(alpha = 0.75f), modifier = Modifier.padding(top = 3.dp))
     }
 }
 
-private fun Int?.asDuration(): String = this?.let(::formatDuration) ?: "–"
-
-@Composable
-internal fun StatTile(emoji: String, value: String, label: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 1.dp,
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(emoji, fontSize = 22.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
+/** One month's chart. The number at the top is the average, or the bar you tap. */
 @Composable
 private fun ChartCard(
     emoji: String,
     title: String,
     points: List<ChartPoint>,
     month: YearMonth,
-    kind: ChartKind,
     color: Color,
     modifier: Modifier = Modifier,
     axisLabel: (Int) -> String = ::formatAxisClock,
     valueLabel: (Int) -> String = ::formatClock,
 ) {
-    val average = points.averageMinutes()
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(emoji, fontSize = 18.sp)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                if (average != null) {
-                    Surface(shape = CircleShape, color = color.copy(alpha = 0.15f)) {
-                        Text(
-                            text = "avg ${valueLabel(average)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
+    val average = remember(points) { points.averageMinutes() }
+    var tapped by remember(points) { mutableStateOf<ChartPoint?>(null) }
+    Section(
+        emoji = emoji,
+        title = title,
+        modifier = modifier,
+        trailing = {
+            val shown = tapped
+            if (average != null) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(valueLabel(shown?.minutes ?: average), style = MaterialTheme.typography.titleMedium)
+                    Note(shown?.date?.format(TAPPED_DATE) ?: "average")
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            TimeChart(
-                points = points,
-                month = month,
-                kind = kind,
-                color = color,
-                average = average,
-                axisLabel = axisLabel,
-                valueLabel = valueLabel,
-            )
-        }
+        },
+    ) {
+        TimeChart(points = points, month = month, color = color, average = average, selected = tapped, onSelect = { tapped = it }, axisLabel = axisLabel)
     }
 }
+
+private val TAPPED_DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)

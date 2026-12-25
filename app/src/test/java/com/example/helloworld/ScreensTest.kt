@@ -1,0 +1,278 @@
+package com.example.helloworld
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.ViewModelProvider
+import com.example.helloworld.SampleData.holdLoading
+import com.example.helloworld.SampleData.put
+import com.example.helloworld.SampleData.set
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Fingerprint unlock, turned on. */
+private object LockOn : AppLockSettings {
+    override val enabled = true
+    override fun change(enabled: Boolean, onDone: (String?) -> Unit) = onDone(null)
+}
+
+/**
+ * Opens the whole signed-in app with [SampleData] and draws each screen, light and dark, into
+ * app/build/screens. It fails if a screen can't be shown at all.
+ */
+@OptIn(ExperimentalRoborazziApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
+abstract class ScreensTest(private val theme: String) {
+
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    /** The plain test activity isn't in the app's manifest, so it's registered here. */
+    private val register = object : TestWatcher() {
+        override fun starting(description: Description) {
+            val app: Application = RuntimeEnvironment.getApplication()
+            shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+            RuntimeEnvironment.setQualifiers(if (theme == "dark") "+night" else "+notnight")
+            if (theme == "small") {
+                RuntimeEnvironment.setQualifiers("+w360dp-h720dp-320dpi")
+                RuntimeEnvironment.setFontScale(1.3f)
+            }
+            SampleData.writeWardrobe(app)
+        }
+    }
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(register).around(compose)
+
+    protected lateinit var routine: RoutineViewModel
+    protected lateinit var expenses: ExpenseViewModel
+    protected lateinit var tasks: TaskViewModel
+    protected lateinit var wardrobe: WardrobeViewModel
+
+    @Before
+    fun fillWithSampleData() {
+        val models = ViewModelProvider(compose.activity)
+        routine = models[RoutineViewModel::class.java].apply {
+            set("started", true)
+            put("auth", AuthState.SignedIn)
+            put("date", SampleData.today)
+            put("entry", SampleData.workday)
+            put("day", DayState.Ready(SampleData.workday, SampleData.options))
+            put("recentDays", SampleData.recentDays)
+        }
+        models[AnalyticsViewModel::class.java].apply {
+            holdLoading("job")
+            put("state", AnalyticsState.Ready(SampleData.records))
+        }
+        expenses = models[ExpenseViewModel::class.java].apply {
+            holdLoading("loadJob")
+            put("state", ExpenseState.Ready(SampleData.expenses))
+        }
+        tasks = models[TaskViewModel::class.java].apply {
+            holdLoading("loadJob")
+            put("state", TaskState.Ready(SampleData.tasks))
+            showDate(SampleData.today)
+        }
+        wardrobe = models[WardrobeViewModel::class.java].apply {
+            put("history", SampleData.history)
+        }
+    }
+
+    protected fun open() {
+        compose.setContent {
+            RoutineTheme {
+                CompositionLocalProvider(LocalAppLock provides LockOn) { RoutineApp(routine) }
+            }
+        }
+        // The clothes list is read from storage in the background.
+        compose.waitUntil(5_000) { wardrobe.garments != null }
+        compose.waitForIdle()
+    }
+
+    protected fun shoot(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(150) // photos decode off the main thread
+        compose.waitForIdle()
+        captureScreenRoboImage("build/screens/$theme/$name.png", RoborazziOptions(taskType = RoborazziTaskType.Record))
+    }
+
+    protected fun tap(text: String) = compose.onAllNodesWithText(text).onLast().performClick()
+
+    protected fun scroll() {
+        compose.onNode(androidx.compose.ui.test.isRoot()).performTouchInput { swipeUp(startY = height * 0.80f, endY = height * 0.28f, durationMillis = 600) }
+        compose.waitForIdle()
+    }
+}
+
+/** Daily entry and its analytics. */
+abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
+
+    @Test
+    fun dailyEntry() {
+        open()
+        shoot("01-day")
+        repeat(3) { scroll(); shoot("01-day-${it + 2}") }
+    }
+
+    @Test
+    fun dailyEntryChanged() {
+        open()
+        routine.update { it.withTime(RoutineField.SNACKS_TO, java.time.LocalTime.of(16, 55)).withCheck(RoutineField.BOOK, true) }
+        shoot("02-day-unsaved")
+    }
+
+    @Test
+    fun holiday() {
+        routine.put("entry", SampleData.holiday)
+        routine.put("day", DayState.Ready(SampleData.holiday, SampleData.options))
+        routine.put("recentDays", SampleData.recentDays.map { it.copy(filled = it.total) })
+        open()
+        shoot("03-holiday")
+    }
+
+    @Test
+    fun loadingAndErrors() {
+        routine.put("day", DayState.Loading)
+        open()
+        shoot("04-loading")
+        routine.put("day", DayState.Failed("No internet connection. Check your Wi-Fi or mobile data."))
+        shoot("04-failed")
+    }
+
+    @Test
+    fun routineAnalytics() {
+        open()
+        tap("Analytics")
+        shoot("05-analytics")
+        repeat(4) { scroll(); shoot("05-analytics-${it + 2}") }
+    }
+}
+
+/** Expenses, Tasks and everything that opens over the pages. */
+abstract class OtherScreens(theme: String) : ScreensTest(theme) {
+
+    @Test
+    fun expenses() {
+        open()
+        tap("Expenses")
+        shoot("06-expenses")
+        scroll()
+        shoot("06-expenses-2")
+    }
+
+    @Test
+    fun expenseEditor() {
+        open()
+        tap("Expenses")
+        expenses.startAdding()
+        shoot("07-expense-new")
+        scroll()
+        shoot("07-expense-new-2")
+    }
+
+    @Test
+    fun expenseAnalytics() {
+        open()
+        tap("Expenses")
+        compose.waitForIdle()
+        tap("Analytics")
+        shoot("08-expense-analytics")
+        repeat(3) { scroll(); shoot("08-expense-analytics-${it + 2}") }
+    }
+
+    @Test
+    fun tasks() {
+        open()
+        tap("Tasks")
+        shoot("09-tasks")
+        scroll()
+        shoot("09-tasks-2")
+        tasks.startNewTask()
+        shoot("09-tasks-new")
+    }
+
+    @Test
+    fun taskAnalytics() {
+        open()
+        tap("Tasks")
+        compose.waitForIdle()
+        tap("Analytics")
+        shoot("10-task-analytics")
+        scroll()
+        shoot("10-task-analytics-2")
+    }
+
+    @Test
+    fun settings() {
+        open()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        shoot("11-settings")
+    }
+
+    @Test
+    fun clothes() {
+        open()
+        compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Manage")) // [0] is the pager
+        compose.onNode(hasText("Manage") and hasClickAction()).performClick()
+        shoot("12-clothes")
+        scroll()
+        shoot("12-clothes-2")
+    }
+
+    @Test
+    fun signInAndLock() {
+        compose.setContent {
+            RoutineTheme { WelcomeScreen(message = null, busy = false, onSignIn = {}) }
+        }
+        shoot("13-welcome")
+    }
+
+    @Test
+    fun lock() {
+        compose.setContent {
+            RoutineTheme { LockScreen(message = null, canSkip = false, onUnlock = {}, onSkip = {}) }
+        }
+        shoot("14-lock")
+    }
+}
+
+// Separate classes, so they're drawn at the same time. "small" is a narrow phone with large text.
+class LightRoutineScreensTest : RoutineScreens("light")
+
+class DarkRoutineScreensTest : RoutineScreens("dark")
+
+class LightOtherScreensTest : OtherScreens("light")
+
+class DarkOtherScreensTest : OtherScreens("dark")
+
+class SmallRoutineScreensTest : RoutineScreens("small")
+
+class SmallOtherScreensTest : OtherScreens("small")

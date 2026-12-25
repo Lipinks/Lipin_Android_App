@@ -1,0 +1,8 @@
+<resources>
+    <!-- Starts in the app's own background, light or dark, instead of a white flash. -->
+    <style name="Theme.Lipin" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

@@ -36,7 +36,7 @@ class RecentDaysTest {
         entries.remove(day(11, 25))
 
         assertEquals(
-            listOf(IncompleteDay(day(11, 24), 13, 14), IncompleteDay(day(11, 28), 1, 4)),
+            listOf(DayProgress(day(11, 24), 13, 14), DayProgress(day(11, 28), 1, 4)),
             RecentDays.incomplete(entries, window, games),
         )
     }
@@ -46,9 +46,9 @@ class RecentDaysTest {
         val sunday = day(11, 22)
         val entry = DayEntry().withTime(RoutineField.WAKE_UP, LocalTime.of(8, 0)).withTime(RoutineField.SLEEP, LocalTime.of(23, 0))
         // Without the T-shirt and shorts the day isn't complete.
-        assertEquals(listOf(IncompleteDay(sunday, 2, 4)), RecentDays.incomplete(mapOf(sunday to entry), listOf(sunday), games))
+        assertEquals(listOf(DayProgress(sunday, 2, 4)), RecentDays.incomplete(mapOf(sunday to entry), listOf(sunday), games))
         val dressed = entry.withText(RoutineField.T_SHIRT, "Orange").withText(RoutineField.SHORTS, "Grey - Checked")
-        assertEquals(emptyList<IncompleteDay>(), RecentDays.incomplete(mapOf(sunday to dressed), listOf(sunday), games))
+        assertEquals(emptyList<DayProgress>(), RecentDays.incomplete(mapOf(sunday to dressed), listOf(sunday), games))
     }
 
     @Test
@@ -58,8 +58,8 @@ class RecentDaysTest {
             .withText(RoutineField.GAME, "Passport application - Casual leave")
             .withTime(RoutineField.WAKE_UP, LocalTime.of(7, 30))
             .withTime(RoutineField.SLEEP, LocalTime.of(0, 45))
-        assertEquals(listOf(IncompleteDay(tuesday, 2, 4)), RecentDays.incomplete(mapOf(tuesday to holiday), listOf(tuesday), games))
+        assertEquals(listOf(DayProgress(tuesday, 2, 4)), RecentDays.incomplete(mapOf(tuesday to holiday), listOf(tuesday), games))
         val dressed = holiday.withText(RoutineField.T_SHIRT, "Orange").withText(RoutineField.SHORTS, "Grey - Checked")
-        assertEquals(emptyList<IncompleteDay>(), RecentDays.incomplete(mapOf(tuesday to dressed), listOf(tuesday), games))
+        assertEquals(emptyList<DayProgress>(), RecentDays.incomplete(mapOf(tuesday to dressed), listOf(tuesday), games))
     }
 }

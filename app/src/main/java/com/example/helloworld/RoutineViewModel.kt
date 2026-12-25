@@ -56,6 +56,10 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     var saving by mutableStateOf(false)
         private set
 
+    /** The day on screen is being checked against the sheet. */
+    var refreshing by mutableStateOf(false)
+        private set
+
     /** Set when Google needs you to choose an account or allow access. The screen opens it. */
     var consentRequest by mutableStateOf<PendingIntent?>(null)
         private set
@@ -80,10 +84,19 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
 
     private var started = false
     private var loadJob: Job? = null
+    private var loadCount = 0
 
-    /** Days among the 7 before today whose progress isn't full, oldest first. */
-    var incompleteDays by mutableStateOf<List<IncompleteDay>>(emptyList())
+    /** Days opened since the app started, shown straight away while the sheet is checked again. */
+    private val openedDays = mutableMapOf<LocalDate, DayState.Ready>()
+
+    /** The 7 days before today and today itself, with how complete each one is, oldest first. */
+    var recentDays by mutableStateOf<List<DayProgress>>(emptyList())
         private set
+
+    /** Days among the 7 before today with something still missing, oldest first. */
+    val incompleteDays: List<DayProgress>
+        get() = recentDays.filter { !it.isComplete && it.date.isBefore(SheetConfig.logicalToday()) }
+
     private var recentWindow: List<LocalDate> = emptyList()
     private var recentEntries: Map<LocalDate, DayEntry> = emptyMap()
     /** The Game dropdown's choices: anything else typed there is a holiday's reason. */
@@ -96,6 +109,13 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     fun startOnce() {
         if (started) return
         started = true
+        if (AppSettings.wasSignedIn(getApplication())) {
+            // You were signed in last time, so open the day straight away. If Google wants you to
+            // sign in again, loading the day finds out.
+            auth = AuthState.SignedIn
+            loadDay()
+            return
+        }
         viewModelScope.launch {
             try {
                 if (accessToken() != null) {
@@ -162,39 +182,74 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     fun showDate(newDate: LocalDate) = openDate(newDate)
     fun refresh() {
         checkRecentDays(force = true)
+        // Back to what the sheet had; the screen asks first when there are unsaved changes.
+        (day as? DayState.Ready)?.let { entry = it.original }
         loadDay()
     }
 
     private fun openDate(newDate: LocalDate) {
         date = SheetConfig.clamp(newDate)
+        val known = openedDays[date] ?: recentDay(date)
+        if (known != null) entry = known.original
+        day = known ?: DayState.Loading
         loadDay()
     }
 
+    /** [date] from the days read for the strip, with the dropdown choices of a day already opened. */
+    private fun recentDay(date: LocalDate): DayState.Ready? {
+        val entry = recentEntries[date] ?: return null
+        val options = openedDays.values.lastOrNull()?.options ?: return null
+        // Weekends and holidays often have no dropdown in Game.
+        val games = options[RoutineField.GAME].orEmpty().ifEmpty { recentGames }
+        return DayState.Ready(entry, options + (RoutineField.GAME to games))
+    }
+
+    /** Reads the open day from the sheet. A day that's already showing stays while it's checked. */
     private fun loadDay() {
         checkRecentDays()
         val forDate = date
         loadJob?.cancel()
-        day = DayState.Loading
+        if (day !is DayState.Ready) day = DayState.Loading
+        refreshing = true
+        val load = ++loadCount
         loadJob = viewModelScope.launch {
             try {
                 val token = accessToken()
                 if (token == null) {
+                    AppSettings.setSignedIn(getApplication(), false)
                     auth = AuthState.SignedOut("Please sign in again.")
                     return@launch
                 }
+                AppSettings.setSignedIn(getApplication(), true)
                 val loaded = RoutineRepository(SheetsApi(token)).load(forDate)
                 if (loaded == null) {
+                    openedDays -= forDate
                     day = DayState.Missing
                 } else {
-                    entry = loaded.entry
-                    day = DayState.Ready(loaded.entry, loaded.options)
+                    val showing = day as? DayState.Ready
+                    // Anything you changed while it was loading stays on top of the sheet's values.
+                    entry = if (showing != null) entry.rebasedOn(showing.original, loaded.entry) else loaded.entry
+                    showDay(forDate, DayState.Ready(loaded.entry, loaded.options))
                     updateWidget(forDate, loaded.entry)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                day = DayState.Failed(describe(e))
+                if (day is DayState.Ready) messageChannel.send("Couldn't check the sheet. ${describe(e)}") else day = DayState.Failed(describe(e))
+            } finally {
+                // A newer load may have taken over; that one ends the spinner.
+                if (load == loadCount) refreshing = false
             }
+        }
+    }
+
+    /** What the sheet has for [forDate] now: on screen, kept for next time, and in the strip. */
+    private fun showDay(forDate: LocalDate, ready: DayState.Ready) {
+        openedDays[forDate] = ready
+        if (date == forDate) day = ready
+        if (forDate in recentWindow) {
+            recentEntries = recentEntries + (forDate to ready.original)
+            recentDays = RecentDays.progress(recentEntries, recentWindow, recentGames)
         }
     }
 
@@ -204,23 +259,23 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         if (changes.isEmpty() || saving) return
         val toSave = entry
         val forDate = date
+        // A check that started before this save would bring the old values back.
+        loadJob?.cancel()
+        refreshing = false
         saving = true
         viewModelScope.launch {
             try {
                 val token = accessToken()
                 if (token == null) {
                     messageChannel.send("Google needs you to sign in again. Nothing was saved.")
+                    AppSettings.setSignedIn(getApplication(), false)
                     auth = AuthState.SignedOut("Please sign in again. Your last changes weren't saved.")
                     return@launch
                 }
                 RoutineRepository(SheetsApi(token)).save(forDate, toSave, changes)
-                if (date == forDate) day = ready.copy(original = toSave)
-                updateWidget(forDate, toSave)
                 // Saving one of the last 7 days may complete it.
-                if (forDate in recentWindow) {
-                    recentEntries = recentEntries + (forDate to toSave)
-                    incompleteDays = RecentDays.incomplete(recentEntries, recentWindow, recentGames)
-                }
+                showDay(forDate, ready.copy(original = toSave))
+                updateWidget(forDate, toSave)
                 val count = changes.size
                 messageChannel.send("Saved $count change${if (count == 1) "" else "s"} to your sheet ✓")
                 // Ticking or unticking 😃 Happy day adds or removes its event in Hollywood movie day,
@@ -295,11 +350,12 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Reads the 7 days before today to find incomplete ones. Skipped when that window was already
-     * read (it moves on at 4 AM), unless [force] (the refresh button).
+     * Reads today and the 7 days before it to see how complete each is. Skipped when that window
+     * was already read (it moves on at 4 AM), unless [force] (the refresh button).
      */
     private fun checkRecentDays(force: Boolean = false) {
-        val window = RecentDays.window(SheetConfig.logicalDate())
+        val today = SheetConfig.logicalDate()
+        val window = RecentDays.window(today) + listOf(today).filter { SheetConfig.isInRange(it) }
         if (!force && window == requestedWindow) return
         requestedWindow = window
         recentJob?.cancel()
@@ -312,7 +368,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
                 recentWindow = window
                 recentEntries = entries
                 recentGames = games
-                incompleteDays = RecentDays.incomplete(entries, window, games)
+                recentDays = RecentDays.progress(entries, window, games)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

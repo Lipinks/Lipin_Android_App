@@ -8,8 +8,11 @@ class SheetsApiException(val httpCode: Int, message: String) : Exception(message
 
 /** A thin wrapper around the Google Sheets REST API (v4) for one spreadsheet. */
 class SheetsApi(
-    private val accessToken: String,
+    accessToken: String,
     spreadsheetId: String = SheetConfig.SPREADSHEET_ID,
+    /** Sends one request (method, address, query, body). Tests answer it themselves. */
+    private val send: suspend (String, String, List<Pair<String, String>>, JSONObject?) -> JSONObject =
+        { method, url, query, body -> googleRequest(method, url, accessToken, query, body, ::SheetsApiException) },
 ) {
 
     private val base = "https://sheets.googleapis.com/v4/spreadsheets/$spreadsheetId"
@@ -19,8 +22,11 @@ class SheetsApi(
         request("GET", "$base/values:batchGet", ranges.map { "ranges" to it } + options)
 
     /** Reads cell details (values, formatting results, dropdown lists) for one range. */
-    suspend fun getCells(range: String, fields: String): JSONObject =
-        request("GET", base, listOf("ranges" to range, "fields" to fields))
+    suspend fun getCells(range: String, fields: String): JSONObject = getCells(listOf(range), fields)
+
+    /** The same for several ranges in one call; each comes back as its own part of "data". */
+    suspend fun getCells(ranges: List<String>, fields: String): JSONObject =
+        request("GET", base, ranges.map { "ranges" to it } + ("fields" to fields))
 
     /** Writes several cells in one call. */
     suspend fun batchUpdateValues(body: JSONObject): JSONObject =
@@ -39,5 +45,5 @@ class SheetsApi(
         url: String,
         query: List<Pair<String, String>>,
         body: JSONObject? = null,
-    ): JSONObject = googleRequest(method, url, accessToken, query, body, ::SheetsApiException)
+    ): JSONObject = send(method, url, query, body)
 }

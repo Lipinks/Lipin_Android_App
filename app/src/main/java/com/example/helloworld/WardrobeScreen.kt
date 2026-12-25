@@ -3,6 +3,8 @@ package com.example.helloworld
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,9 +19,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -27,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,135 +37,186 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
+import java.time.LocalDate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
- * The top of Daily entry's Outfit card: a row of photos for each kind you've added (shirts, pants,
- * T-shirts, shorts), each worn longest ago first. Tapping one fills its field below (save as
- * usual). [current] is what's in the form now.
+ * Daily entry's Outfit card: a slot for each kind of clothes showing what you've picked, and under
+ * them the open slot's photos, worn longest ago first, with its list of names from the sheet.
  */
 @Composable
-fun OutfitPicker(
-    wardrobe: WardrobeViewModel,
-    current: Worn,
-    onPick: (Garment) -> Unit,
+fun OutfitSection(
+    wardrobe: WardrobeViewModel?,
+    date: LocalDate,
+    entry: DayEntry,
+    options: Map<RoutineField, List<String>>,
+    tracked: List<RoutineField>,
+    left: Int,
+    onChange: ((DayEntry) -> DayEntry) -> Unit,
     onManage: () -> Unit,
 ) {
-    val garments = wardrobe.garments ?: return
-    if (garments.isEmpty()) {
-        Surface(
-            onClick = onManage,
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("📸", fontSize = 22.sp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Pick what you wear from photos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = "Add your clothes photos once, instead of Canva",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text("Add", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-        }
-        return
+    val worn = Worn.of(entry)
+    val garments = wardrobe?.garments
+    val counted = GarmentKind.entries.filter { it.field in tracked }
+    // Opens on the first thing still to pick: T-shirt on a day off, shirt on a working day.
+    var kind by remember(date, counted) {
+        mutableStateOf(counted.firstOrNull { worn[it].isEmpty() } ?: counted.firstOrNull() ?: GarmentKind.SHIRT)
     }
 
-    val today = SheetConfig.logicalToday()
-    val unsorted = garments.count { !it.isLinked }
-    // Only the kinds you have photos of, so the card stays short until you add T-shirts or shorts.
-    val kinds = GarmentKind.entries.filter { kind -> garments.any { it.kind == kind } }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (kinds.isEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Say what each photo is in Manage",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Section("👕", "Outfit", trailing = { LeftToFill(left) }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GarmentKind.entries.forEach { slot ->
+                val name = worn[slot]
+                val photo = garments?.firstOrNull { it.kind == slot && it.isLinked && it.name.trim().equals(name, ignoreCase = true) }
+                OutfitSlot(
+                    kind = slot,
+                    name = name,
+                    photo = photo?.let { wardrobe.photoFile(it) },
+                    open = slot == kind,
+                    onClick = { kind = slot },
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onManage) { Text("Manage") }
             }
         }
-        kinds.forEachIndexed { i, kind ->
-            val queue = remember(kind, garments, wardrobe.history) { wardrobe.queue(kind) }
-            val picked = current[kind]
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "${kind.emoji} ${kind.plural} · worn longest ago first",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                if (i == 0) TextButton(onClick = onManage) { Text("Manage") }
-            }
-            if (queue.isEmpty()) {
-                Text(
-                    text = "No ${kind.plural} with a name yet. Name them in Manage.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(queue, key = { _, q -> q.garment.id }) { index, q ->
-                        GarmentCard(
-                            file = wardrobe.photoFile(q.garment),
-                            selected = q.garment.name.trim().equals(picked, ignoreCase = true),
-                            badge = if (index == 0 && q.lastWorn != today) "Next up" else null,
-                            caption = WardrobeQueue.lastWornLabel(q.lastWorn, today),
-                            width = 84.dp,
-                            onClick = { onPick(q.garment) },
-                        )
-                    }
-                }
-            }
+        if (wardrobe != null && garments != null) {
+            if (garments.isEmpty()) AddPhotosPrompt(onManage)
+            else key(kind) { PhotoRow(wardrobe, garments, kind, worn[kind], onManage) { garment -> onChange { it.withText(kind.field, garment.name) } } }
         }
-        if (unsorted > 0) {
+        val names = options[kind.field].orEmpty()
+        val pick: (String) -> Unit = { name -> onChange { it.withText(kind.field, name) } }
+        if (names.isEmpty()) PlainTextField(kind.label, entry.text(kind.field), pick)
+        else ChoiceTile(kind.label, entry.text(kind.field), names, pick, Modifier.fillMaxWidth())
+    }
+}
+
+/** One kind of clothes: the picked photo (or its emoji), and its name. */
+@Composable
+private fun OutfitSlot(kind: GarmentKind, name: String, photo: File?, open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val filled = name.isNotEmpty()
+    val edge by animateColorAsState(if (open) colors.primary else Color.Transparent, label = "slot")
+    val fill by animateColorAsState(if (filled) colors.primaryContainer else colors.surfaceVariant, label = "slot colour")
+    Surface(
+        selected = open,
+        onClick = onClick,
+        shape = TILE_SHAPE,
+        color = fill,
+        contentColor = if (filled) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        border = BorderStroke(2.dp, edge),
+        modifier = modifier.semantics { contentDescription = "${kind.label}, ${name.ifEmpty { "nothing picked" }}" },
+    ) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+                if (photo != null) GarmentImage(photo, Modifier.fillMaxSize())
+                else Text(kind.emoji, fontSize = 24.sp, lineHeight = 30.sp, modifier = Modifier.alpha(if (filled) 1f else 0.55f))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(kind.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             Text(
-                text = "$unsorted more photos need a name (Manage)",
+                text = name.ifEmpty { "Pick" },
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alpha(0.75f),
             )
+        }
+    }
+}
+
+/** Until there are photos: what they're for, and where to add them. */
+@Composable
+private fun AddPhotosPrompt(onManage: () -> Unit) {
+    Surface(onClick = onManage, shape = TILE_SHAPE, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("📸", fontSize = 22.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Pick what you wear from photos", style = MaterialTheme.typography.titleSmall)
+                Text("Add your clothes photos once, instead of Canva", style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Add", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** [kind]'s photos, worn longest ago first. Tapping one fills its field (save as usual). */
+@Composable
+private fun PhotoRow(
+    wardrobe: WardrobeViewModel,
+    garments: List<Garment>,
+    kind: GarmentKind,
+    picked: String,
+    onManage: () -> Unit,
+    onPick: (Garment) -> Unit,
+) {
+    val today = SheetConfig.logicalToday()
+    val queue = remember(kind, garments, wardrobe.history) { wardrobe.queue(kind) }
+    val unnamed = garments.count { !it.isLinked }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Note(
+            text = when {
+                queue.isEmpty() -> "No ${kind.plural.lowercase()} with a photo and a name yet"
+                unnamed == 1 -> "Worn longest ago first · 1 photo needs a name"
+                unnamed > 1 -> "Worn longest ago first · $unnamed photos need a name"
+                else -> "Worn longest ago first"
+            },
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onManage, contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.height(32.dp)) { Text("Manage") }
+    }
+    if (queue.isNotEmpty()) {
+        val tick = rememberTick()
+        LazyRow(
+            modifier = Modifier.reachSides(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(queue, key = { _, q -> q.garment.id }) { index, q ->
+                GarmentCard(
+                    file = wardrobe.photoFile(q.garment),
+                    selected = q.garment.name.trim().equals(picked, ignoreCase = true),
+                    badge = if (index == 0 && q.lastWorn != today) "Next up" else null,
+                    caption = WardrobeQueue.lastWornLabel(q.lastWorn, today),
+                    width = 86.dp,
+                    onClick = {
+                        tick()
+                        onPick(q.garment)
+                    },
+                )
+            }
         }
     }
 }
@@ -178,7 +232,7 @@ private fun GarmentCard(
     onClick: () -> Unit,
     title: String? = null,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = TILE_SHAPE
     Column(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -187,19 +241,19 @@ private fun GarmentCard(
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(
-                    width = if (selected) 3.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    width = 2.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                     shape = shape,
                 )
                 .clickable(onClick = onClick),
         ) {
-            GarmentImage(file, Modifier.fillMaxSize().padding(4.dp))
+            GarmentImage(file, Modifier.fillMaxSize().padding(6.dp))
             if (badge != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(bottomEnd = 10.dp),
-                    modifier = Modifier.align(Alignment.TopStart),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
                 ) {
                     Text(badge, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
@@ -220,7 +274,7 @@ private fun GarmentCard(
         }
         Spacer(Modifier.height(4.dp))
         if (title != null) {
-            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
@@ -245,8 +299,6 @@ fun WardrobeScreen(
     options: Map<GarmentKind, List<String>>,
     onClose: () -> Unit,
 ) {
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) { wardrobe.messages.collect { snackbar.showSnackbar(it) } }
     // Which kind the photo picker is adding; kept if Android recreates the screen meanwhile.
     var addingKind by rememberSaveable { mutableStateOf<GarmentKind?>(null) }
     var choosingKind by remember { mutableStateOf(false) }
@@ -274,40 +326,25 @@ fun WardrobeScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Brush.linearGradient(HeaderGradient))
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("👕 Clothes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                    val counts = GarmentKind.entries.mapNotNull { kind ->
-                        garments.count { it.kind == kind }.takeIf { it > 0 }?.let { "$it ${kind.plural.lowercase()}" }
-                    }
-                    Text(
-                        text = counts.joinToString(" · ").ifEmpty { "Worn longest ago first" },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.85f),
-                    )
-                }
-                if (wardrobe.loadingHistory) {
-                    CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    IconButton(onClick = wardrobe::refresh) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Reload what you wore and the Outfit Tracker tab", tint = Color.White)
-                    }
-                }
+    PageFrame(
+        header = {
+            val counts = GarmentKind.entries.mapNotNull { kind ->
+                garments.count { it.kind == kind }.takeIf { it > 0 }?.let { "$it ${kind.plural.lowercase()}" }
             }
+            PageHeader(
+                title = "Clothes",
+                subtitle = counts.joinToString(" · ").ifEmpty { "Worn longest ago first" },
+                leading = { HeaderButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClose) },
+                actions = {
+                    RefreshButton(
+                        refreshing = wardrobe.loadingHistory,
+                        onRefresh = wardrobe::refresh,
+                        label = "Reload what you wore and the Outfit Tracker tab",
+                    )
+                },
+            )
         },
-        floatingActionButton = {
+        floating = {
             ExtendedFloatingActionButton(
                 onClick = { if (!wardrobe.importing) choosingKind = true },
                 icon = {
@@ -318,17 +355,17 @@ fun WardrobeScreen(
                     }
                 },
                 text = { Text(if (wardrobe.importing) "Adding…" else "Add photos") },
+                shape = RoundedCornerShape(18.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
+    ) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(96.dp),
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = SCREEN_SIDE, top = 4.dp, end = SCREEN_SIDE, bottom = 120.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -341,7 +378,7 @@ fun WardrobeScreen(
                 item(span = full) { BackupCard(wardrobe) }
             }
             wardrobe.historyError?.let { problem ->
-                item(span = full) { ErrorBanner("Couldn't read what you wore from the sheet. $problem") }
+                item(span = full) { ErrorBanner("What you wore couldn't be read from the sheet. $problem") }
             }
             if (unsorted.isNotEmpty()) {
                 item(span = full) { GridHeading("Needs a name", "Tap each one to pick its name from your sheet") }
@@ -439,17 +476,17 @@ private fun choices(first: List<String>, extra: List<String>): List<String> {
 
 @Composable
 private fun GridHeading(title: String, subtitle: String) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.padding(top = 4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Note(subtitle)
     }
 }
 
 @Composable
 private fun EmptyWardrobe(restoring: Boolean, onAdd: (GarmentKind) -> Unit, onRestore: () -> Unit) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("📸 Add your clothes photos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    AppCard(padding = PaddingValues(20.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("📸 Add your clothes photos", style = MaterialTheme.typography.titleMedium)
             Text(
                 text = "Add each kind of clothes in your Canva queue order. Then tap each photo to pick " +
                     "its name from your sheet, and the queues follow what you actually wear.",
@@ -470,13 +507,12 @@ private fun BackupCard(wardrobe: WardrobeViewModel) {
     val state = wardrobe.backup
     val waiting = wardrobe.waitingForBackup
     val total = wardrobe.garments.orEmpty().size
-    Surface(
-        shape = RoundedCornerShape(16.dp),
+    AppCard(
         color = if (state is BackupState.Failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
         contentColor = if (state is BackupState.Failed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 1.dp,
+        padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (state is BackupState.Failed) "⚠️" else if (waiting == 0 && state is BackupState.Idle) "☁️" else "⏳", fontSize = 20.sp)
             Spacer(Modifier.width(12.dp))
             Text(
@@ -486,7 +522,7 @@ private fun BackupCard(wardrobe: WardrobeViewModel) {
                     waiting == 0 -> "All $total photos are in your ${OutfitTracker.TAB} tab, with the pictures in your ${WardrobeBackup.FOLDER} folder in Google Drive."
                     else -> "$waiting of $total photos are waiting to back up."
                 },
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f),
             )
             if (state is BackupState.Running) {
@@ -537,17 +573,17 @@ private fun GarmentDialog(
                 ) {
                     GarmentImage(file, Modifier.fillMaxSize().padding(6.dp))
                 }
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     GarmentKind.entries.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { option ->
-                                FilterChip(
+                                AppChip(
+                                    text = "${option.emoji} ${option.label}",
                                     selected = kind == option,
                                     onClick = {
                                         if (kind != option) name = ""
                                         kind = option
                                     },
-                                    label = { Text("${option.emoji} ${option.label}") },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -556,12 +592,9 @@ private fun GarmentDialog(
                 }
                 val chosen = kind
                 if (chosen != null) {
-                    ChoiceField(
-                        label = chosen.field.label,
-                        value = name,
-                        options = names[chosen].orEmpty(),
-                        onValueChange = { name = it },
-                    )
+                    val choices = names[chosen].orEmpty()
+                    if (choices.isEmpty()) PlainTextField(chosen.field.label, name) { name = it }
+                    else ChoiceTile(chosen.field.label, name, choices, { name = it }, Modifier.fillMaxWidth())
                 }
                 TextButton(onClick = { confirmingDelete = true }) {
                     Text("Delete photo", color = MaterialTheme.colorScheme.error)

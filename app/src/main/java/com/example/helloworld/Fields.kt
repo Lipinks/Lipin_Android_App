@@ -1,99 +1,97 @@
 package com.example.helloworld
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.time.Duration
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
-private val FIELD_SHAPE = RoundedCornerShape(16.dp)
+
+/** Every field is at least this tall, so ones side by side line up. */
+private val FIELD_HEIGHT = 62.dp
 
 private fun nowToTheMinute(): LocalTime = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
 
-/** A card with an emoji badge and a title, holding one group of fields. */
+/** The box behind a field: soft grey while empty, soft teal once it's filled in. */
 @Composable
-fun Section(emoji: String, title: String, content: @Composable ColumnScope.() -> Unit) {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(emoji, fontSize = 20.sp)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-            content()
-        }
+private fun FieldTile(
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    clickLabel: String,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (filled) colors.primaryContainer else colors.surfaceVariant, label = "field")
+    val ink by animateColorAsState(if (filled) colors.onPrimaryContainer else colors.onSurfaceVariant, label = "field text")
+    Surface(onClick = onClick, shape = TILE_SHAPE, color = fill, contentColor = ink, modifier = modifier.semantics { contentDescription = clickLabel }) {
+        content()
     }
 }
 
@@ -109,33 +107,55 @@ fun TimeField(
     modifier: Modifier = Modifier,
 ) {
     var picking by remember { mutableStateOf(false) }
-    val filled = time != null
-    Surface(
-        onClick = { if (time == null) onTimeChange(nowToTheMinute()) else picking = true },
-        shape = FIELD_SHAPE,
-        color = if (filled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (filled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+    val tick = rememberTick()
+    FieldTile(
+        filled = time != null,
+        onClick = {
+            if (time == null) {
+                tick()
+                onTimeChange(nowToTheMinute())
+            } else {
+                picking = true
+            }
+        },
+        clickLabel = if (time == null) "$label, empty. Tap to fill in the time now" else "$label, ${time.format(TIME_FORMAT)}. Tap to change",
         modifier = modifier,
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            modifier = Modifier.heightIn(min = FIELD_HEIGHT).padding(start = 14.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium)
+                FieldLabel(label)
                 Text(
                     text = time?.format(TIME_FORMAT) ?: "Tap for now",
-                    style = if (filled) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.alpha(if (filled) 1f else 0.7f),
+                    style = if (time != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
+                    // With very large text AM/PM may need its own line; never cut it off.
+                    maxLines = 2,
                 )
             }
             if (time != null) {
-                IconButton(onClick = { onTimeChange(null) }) {
-                    Icon(Icons.Default.Close, contentDescription = "Clear $label")
+                IconButton(
+                    onClick = {
+                        tick()
+                        onTimeChange(null)
+                    },
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Clear $label",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             } else {
-                Spacer(Modifier.height(48.dp))
+                Icon(
+                    LipinIcons.Clock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(end = 10.dp).size(20.dp),
+                )
             }
         }
     }
@@ -152,6 +172,11 @@ fun TimeField(
     }
 }
 
+@Composable
+private fun FieldLabel(label: String) {
+    Text(label, style = MaterialTheme.typography.labelMedium, color = LocalContentColor.current.copy(alpha = 0.8f), maxLines = 2)
+}
+
 /** Two time boxes side by side, for example Lunch from / Lunch to. */
 @Composable
 fun TimePair(
@@ -160,7 +185,7 @@ fun TimePair(
     entry: DayEntry,
     onChange: ((DayEntry) -> DayEntry) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TimeField(from.label, entry.time(from), { t -> onChange { it.withTime(from, t) } }, Modifier.weight(1f))
         TimeField(to.label, entry.time(to), { t -> onChange { it.withTime(to, t) } }, Modifier.weight(1f))
     }
@@ -181,7 +206,7 @@ private fun TimePickerDialog(
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = { TimePicker(state = state) },
         confirmButton = {
             TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") }
@@ -195,7 +220,7 @@ private fun TimePickerDialog(
     )
 }
 
-/** A big yes/no tile for the TRUE/FALSE columns. */
+/** A yes/no tile for the TRUE/FALSE columns. */
 @Composable
 fun ToggleTile(
     emoji: String,
@@ -204,37 +229,44 @@ fun ToggleTile(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (checked) colors.primaryContainer else colors.surfaceVariant, label = "toggle")
+    val ink by animateColorAsState(if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant, label = "toggle text")
+    val tick = rememberTick()
     Surface(
         checked = checked,
-        onCheckedChange = onCheckedChange,
-        shape = FIELD_SHAPE,
-        color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        onCheckedChange = {
+            tick()
+            onCheckedChange(it)
+        },
+        shape = TILE_SHAPE,
+        color = fill,
+        contentColor = ink,
         modifier = modifier,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 14.dp, horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+            modifier = Modifier.heightIn(min = 54.dp).padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(emoji, fontSize = 28.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = if (checked) "Yes ✓" else "No",
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.alpha(0.85f),
-            )
+            // The emoji keeps its size when text is set larger, leaving the room to the label.
+            Text(emoji, fontSize = with(LocalDensity.current) { 20.dp.toSp() })
+            Spacer(Modifier.width(7.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(4.dp))
+            TickCircle(checked, size = 20.dp)
         }
     }
 }
 
+/** A few short choices fit on the page; more open in a list. */
+private fun fitsAsChips(options: List<String>) = options.size <= 5 && options.all { it.trim().length <= 16 }
+
 /**
- * A dropdown filled from the sheet's own dropdown list for that cell, so a new shirt
- * added in the sheet shows up here too. Without a list it is a plain text box.
+ * One choice from the sheet's own dropdown list for that cell, so a new shirt added in the sheet
+ * shows up here too. A short list is chips, one tap each (tap again to clear); a longer one opens
+ * from the bottom. Without a list it's a plain text box.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChoiceField(
     label: String,
@@ -246,41 +278,107 @@ fun ChoiceField(
         PlainTextField(label, value, onValueChange)
         return
     }
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
-            value = value.trim(),
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            placeholder = { Text("Choose…") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            shape = FIELD_SHAPE,
-            singleLine = true,
-            modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth(),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            if (value.isNotEmpty()) {
-                DropdownMenuItem(
-                    text = { Text("Clear", color = MaterialTheme.colorScheme.error) },
-                    onClick = {
-                        onValueChange("")
-                        expanded = false
-                    },
-                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+    if (fitsAsChips(options)) {
+        // What the sheet has now, even if it's no longer in the dropdown.
+        val shown = options + listOfNotNull(value.takeIf { v -> v.isNotBlank() && options.none { it.trim().equals(v.trim(), ignoreCase = true) } })
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Note(label)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                shown.forEach { option ->
+                    val selected = option.trim().equals(value.trim(), ignoreCase = true)
+                    AppChip(option.trim(), selected, onClick = { onValueChange(if (selected) "" else option) })
+                }
+            }
+        }
+        return
+    }
+    ChoiceTile(label, value, options, onValueChange, Modifier.fillMaxWidth())
+}
+
+/** A field that opens its choices in a list from the bottom of the screen. */
+@Composable
+fun ChoiceTile(
+    label: String,
+    value: String,
+    options: List<String>,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var choosing by remember { mutableStateOf(false) }
+    val filled = value.isNotBlank()
+    FieldTile(
+        filled = filled,
+        onClick = { choosing = true },
+        clickLabel = if (filled) "$label, ${value.trim()}. Tap to change" else "$label, empty. Tap to choose",
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = FIELD_HEIGHT).padding(start = 14.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                FieldLabel(label)
+                Text(
+                    text = value.trim().ifEmpty { "Choose" },
+                    style = if (filled) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.trim()) },
-                    onClick = {
-                        onValueChange(option)
-                        expanded = false
-                    },
-                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                )
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+    }
+    if (choosing) {
+        OptionSheet(label, value, options, onDismiss = { choosing = false }, onPick = onValueChange)
+    }
+}
+
+/** The choices for one field, in a sheet your thumb can reach. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OptionSheet(
+    title: String,
+    value: String,
+    options: List<String>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val tick = rememberTick()
+    fun pick(option: String) {
+        tick()
+        onPick(option)
+        scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (value.isNotBlank()) TextButton(onClick = { pick("") }) { Text("Clear") }
+        }
+        LazyColumn(
+            modifier = Modifier.navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
+        ) {
+            items(options) { option ->
+                val selected = option.trim().equals(value.trim(), ignoreCase = true)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(TILE_SHAPE)
+                        .clickable(role = Role.RadioButton) { pick(option) }
+                        .heightIn(min = 50.dp)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = option.trim(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) Icon(Icons.Default.Check, contentDescription = "Chosen", tint = MaterialTheme.colorScheme.primary)
+                }
             }
         }
     }
@@ -307,36 +405,13 @@ fun MultiChoiceField(
 
     fun toggle(item: String) = onChange { current -> MultiChoice.toggle(current, item, options) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Note(label)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             (optionLabels + others).forEach { item ->
-                val selected = MultiChoice.contains(value, item)
-                FilterChip(
-                    selected = selected,
-                    onClick = { toggle(item) },
-                    label = { Text(item) },
-                    // Always the same size, ticked or not, so ticking one never moves the chips
-                    // after it (which made the next tap land on a different chip).
-                    leadingIcon = {
-                        if (selected) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
-                        } else {
-                            Box(
-                                Modifier
-                                    .size(FilterChipDefaults.IconSize)
-                                    .padding(2.dp)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                            )
-                        }
-                    },
-                )
+                AppChip(item, MultiChoice.contains(value, item), onClick = { toggle(item) }, showBox = true)
             }
-            AssistChip(onClick = { addingOther = true }, label = { Text("+ Other") })
+            AppChip("+ Other", selected = false, onClick = { addingOther = true })
         }
     }
 
@@ -360,13 +435,11 @@ private fun AddOtherDialog(title: String, onDismiss: () -> Unit, onAdd: (String)
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
+            AppTextField(
                 value = text,
                 onValueChange = { text = it.replace(",", "") }, // a comma would split it into two values
-                placeholder = { Text("For example: Sick leave") },
+                placeholder = "For example: Sick leave",
                 singleLine = true,
-                shape = FIELD_SHAPE,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
         },
         confirmButton = {
@@ -378,42 +451,107 @@ private fun AddOtherDialog(title: String, onDismiss: () -> Unit, onAdd: (String)
     )
 }
 
+/** A text box that looks like the other fields, with an outline only while you type in it. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PlainTextField(label: String, value: String, onValueChange: (String) -> Unit) {
+fun AppTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    prefix: String? = null,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+) {
+    val colors = MaterialTheme.colorScheme
+    // The save button comes up with your first letter; keep the box in view above it.
+    val view = remember { BringIntoViewRequester() }
+    var typingHere by remember { mutableStateOf(false) }
+    val covered = LocalCovered.current
+    LaunchedEffect(typingHere, covered) {
+        if (typingHere && covered > 0.dp) {
+            withFrameNanos {} // once the page has its new size
+            view.bringIntoView()
+        }
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        shape = FIELD_SHAPE,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        modifier = Modifier.fillMaxWidth(),
+        label = label?.let { { Text(it) } },
+        placeholder = placeholder?.let { { Text(it, color = colors.onSurfaceVariant.copy(alpha = 0.8f)) } },
+        prefix = prefix?.let { { Text(it, style = textStyle) } },
+        singleLine = singleLine,
+        minLines = minLines,
+        textStyle = textStyle,
+        keyboardOptions = keyboardOptions,
+        shape = TILE_SHAPE,
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = colors.surfaceVariant,
+            focusedContainerColor = colors.surface,
+            unfocusedBorderColor = Color.Transparent,
+            unfocusedLabelColor = colors.onSurfaceVariant,
+        ),
+        modifier = modifier.fillMaxWidth().bringIntoViewRequester(view).onFocusChanged { typingHere = it.isFocused },
     )
+}
+
+@Composable
+fun PlainTextField(label: String, value: String, onValueChange: (String) -> Unit) {
+    LabelledTextField(label, value, onValueChange)
 }
 
 /** The remarks box. */
 @Composable
 fun RemarksField(text: String, onTextChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = text,
-        onValueChange = onTextChange,
-        label = { Text(RoutineField.REMARKS.label) },
-        minLines = 2,
-        shape = FIELD_SHAPE,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        modifier = Modifier.fillMaxWidth(),
-    )
+    LabelledTextField(RoutineField.REMARKS.label, text, onTextChange, minLines = 2)
 }
 
-/** "⏱ Lunch: 45 min", shown once both times are filled. */
+/** A text box with its name above it, so the name never sits on the box's edge. */
+@Composable
+fun LabelledTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    prefix: String? = null,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Note(label)
+        AppTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            prefix = prefix,
+            singleLine = singleLine,
+            minLines = minLines,
+            keyboardOptions = keyboardOptions,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+/** "Lunch 45 min", shown once both times are filled. */
 @Composable
 fun DurationNote(label: String, from: LocalTime?, to: LocalTime?) {
-    if (from == null || to == null) return
-    var minutes = Duration.between(from, to).toMinutes()
-    if (minutes < 0) minutes += 24 * 60
-    val text = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(minutes % 60)} min"
-    Text(
-        text = "⏱ $label: $text",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-    )
+    AnimatedVisibility(visible = from != null && to != null) {
+        if (from == null || to == null) return@AnimatedVisibility
+        var minutes = Duration.between(from, to).toMinutes().toInt()
+        if (minutes < 0) minutes += 24 * 60
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 2.dp)) {
+            Icon(LipinIcons.Clock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "$label ${formatDuration(minutes)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
 }

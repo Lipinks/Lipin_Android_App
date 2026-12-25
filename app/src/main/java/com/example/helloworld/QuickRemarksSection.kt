@@ -16,12 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -49,14 +50,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.edit
+import kotlin.math.max
 import kotlinx.coroutines.launch
 
 /** What [QuickRemarksSection] can do to the list; the expense view model saves each change. */
@@ -88,11 +93,7 @@ fun QuickRemarksSection(
     var dialog by remember { mutableStateOf<OpenDialog?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = if (items.isEmpty()) "Quick actions" else "Quick actions · hold one to edit or delete",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Note(if (items.isEmpty()) "Quick actions" else "Quick actions · hold one to edit or delete")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -152,13 +153,14 @@ private fun QuickRemarkChip(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(8.dp)
+    val shape = CHIP_SHAPE
+    val colors = MaterialTheme.colorScheme
     Box {
         Surface(
             shape = shape,
-            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-            contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+            contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            border = BorderStroke(1.5.dp, if (selected) colors.primary else Color.Transparent),
             modifier = Modifier
                 .clip(shape)
                 .combinedClickable(
@@ -172,13 +174,9 @@ private fun QuickRemarkChip(
                 ),
         ) {
             Row(
-                modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp),
+                modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (selected) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                }
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelLarge,
@@ -214,12 +212,14 @@ private fun QuickRemarkChip(
 private fun AddChip(showLabel: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = CHIP_SHAPE,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.primary,
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = if (showLabel) 12.dp else 8.dp),
+            // At least 48dp wide, so it lines up with the other chips and is easy to hit.
+            modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 40.dp).padding(horizontal = if (showLabel) 14.dp else 11.dp),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(

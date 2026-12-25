@@ -17,8 +17,14 @@ android {
     }
 
     buildTypes {
+        // The one to install: faster and much smaller than the debug build.
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // The same key as the debug build, so either installs over the other and Google
+            // sign-in (tied to the key) keeps working.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -33,6 +39,19 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    testOptions {
+        // ScreensTest draws the real screens, so it needs the app's resources.
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            // The drawing libraries are unpacked here; many computers don't allow running code from /tmp.
+            val temp = layout.buildDirectory.dir("test-tmp").get().asFile
+            test.doFirst { temp.mkdirs() }
+            test.systemProperty("java.io.tmpdir", temp.path)
+            test.maxHeapSize = "2g"
+            test.maxParallelForks = 6
+        }
     }
 }
 
@@ -53,6 +72,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // The real org.json for tests (Android's copy is only a stub outside a phone).
     testImplementation("org.json:json:20240303")
+    // Draws every screen with sample data on the computer (ScreensTest), into app/build/screens.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.40.1")
 
     // Home-screen widget (Wake up, Office in, Office out, Sleep) and its background saving.
     implementation("androidx.glance:glance-appwidget:1.1.1")

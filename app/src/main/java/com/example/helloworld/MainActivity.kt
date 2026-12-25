@@ -12,8 +12,13 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,8 +60,10 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Draw behind the status bar, with white status-bar icons over the coloured header.
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
+        // Draw behind the status and navigation bars; their icons follow light or dark mode.
+        val clear = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = clear, navigationBarStyle = clear)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         lockEnabled = AppSettings.isLockEnabled(this)
         // Stays unlocked on rotation, and always when the lock is off.
@@ -99,11 +106,11 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             RoutineTheme {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     if (everUnlocked) {
                         CompositionLocalProvider(LocalAppLock provides lockSettings) { RoutineApp() }
                     }
-                    if (!unlocked) {
+                    AnimatedVisibility(!unlocked, enter = EnterTransition.None, exit = fadeOut()) {
                         LockScreen(
                             message = lockMessage,
                             canSkip = canSkip,

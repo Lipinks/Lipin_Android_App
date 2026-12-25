@@ -2,10 +2,12 @@ package com.example.helloworld
 
 import java.time.LocalDate
 
-/** A recent day whose progress bar isn't full, like 9 / 12. */
-data class IncompleteDay(val date: LocalDate, val filled: Int, val total: Int)
+/** How far a day's progress bar has got, like 9 / 12. */
+data class DayProgress(val date: LocalDate, val filled: Int, val total: Int) {
+    val isComplete: Boolean get() = filled >= total
+}
 
-/** The "incomplete days" marker: which of the last 7 days still have progress entries missing. */
+/** The days strip: how complete each of the last 7 days is, so unfinished ones stand out. */
 object RecentDays {
     const val COUNT = 7
 
@@ -14,15 +16,18 @@ object RecentDays {
         (COUNT downTo 1).map { today.minusDays(it.toLong()) }.filter { SheetConfig.isInRange(it) }
 
     /**
-     * The days in [dates] whose progress fields (14 on weekdays; wake up, T-shirt, shorts and sleep
-     * on weekends and holidays) aren't all filled. [games] are the Game dropdown's choices, which
-     * tell a holiday's reason from a game. Days without a row in the sheet are left out.
+     * How many of each day's progress fields (14 on weekdays; wake up, T-shirt, shorts and sleep
+     * on weekends and holidays) are filled. [games] are the Game dropdown's choices, which tell a
+     * holiday's reason from a game. Days without a row in the sheet are left out.
      */
-    fun incomplete(entries: Map<LocalDate, DayEntry>, dates: List<LocalDate>, games: List<String>): List<IncompleteDay> =
+    fun progress(entries: Map<LocalDate, DayEntry>, dates: List<LocalDate>, games: List<String>): List<DayProgress> =
         dates.mapNotNull { date ->
             val entry = entries[date] ?: return@mapNotNull null
             val fields = entry.progressFields(date, games)
-            val filled = entry.filledCount(fields)
-            if (filled < fields.size) IncompleteDay(date, filled, fields.size) else null
+            DayProgress(date, entry.filledCount(fields), fields.size)
         }
+
+    /** The days in [dates] with something still missing. */
+    fun incomplete(entries: Map<LocalDate, DayEntry>, dates: List<LocalDate>, games: List<String>): List<DayProgress> =
+        progress(entries, dates, games).filterNot { it.isComplete }
 }

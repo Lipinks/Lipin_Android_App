@@ -101,6 +101,18 @@ data class DayEntry(
         }
     }
 
+    /**
+     * This form moved onto [fresh], a newer copy of the row it was started from ([base]): the
+     * sheet's latest values, with your unsaved edits still on top.
+     */
+    fun rebasedOn(base: DayEntry, fresh: DayEntry): DayEntry = changedFrom(base).fold(fresh) { entry, field ->
+        when (field.kind) {
+            FieldKind.TIME -> entry.withTime(field, time(field))
+            FieldKind.CHECK -> entry.withCheck(field, isChecked(field))
+            FieldKind.CHOICE, FieldKind.MULTI_CHOICE, FieldKind.TEXT -> entry.withText(field, text(field))
+        }
+    }
+
     /** How many of [fields] have something in them. */
     fun filledCount(fields: List<RoutineField>): Int = fields.count { field ->
         if (field.kind == FieldKind.TIME) time(field) != null else text(field).isNotBlank()

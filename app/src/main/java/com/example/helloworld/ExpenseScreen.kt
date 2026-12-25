@@ -1,8 +1,7 @@
 package com.example.helloworld
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,14 +13,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,181 +33,126 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.flow.map
 
 private val ENTRY_TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 private val DAY_HEADING = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
 private val FORM_DATE = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
 
-/** Expenses: your entries (add and edit), or their analytics, as picked in the bottom bar. */
+/** The Expenses tab: the month's entries, or its analytics. The add and edit form is [ExpenseEditor]. */
 @Composable
 fun ExpensesScreen(viewModel: ExpenseViewModel, view: ExpenseView) {
-    // One snackbar for both the list and the form, so "Added ✓" isn't lost when the form closes.
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-
     val data = (viewModel.state as? ExpenseState.Ready)?.data
-    val draft = viewModel.draft
-    if (view == ExpenseView.ENTRIES && draft != null && data != null) {
-        BackHandler { viewModel.closeEditor() }
-        ExpenseEditor(
-            draft = draft,
-            modes = data.modes,
-            categories = data.categories,
-            saving = viewModel.saving,
-            snackbar = snackbar,
-            quickRemarks = viewModel.quickRemarks,
-            quickRemarkActions = remember(viewModel) {
-                QuickRemarkActions(
-                    add = viewModel::addQuickRemark,
-                    edit = viewModel::editQuickRemark,
-                    delete = viewModel::deleteQuickRemark,
-                    restore = viewModel::restoreQuickRemark,
-                )
-            },
-            onChange = viewModel::updateDraft,
-            onSave = viewModel::saveDraft,
-            onClose = viewModel::closeEditor,
-        )
-        return
-    }
+    val list = rememberLazyListState()
+    // The button shrinks to its icon while you scroll down through the entries.
+    val atTop by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
 
-    Scaffold(
-        topBar = {
-            ExpenseHeader(
-                view = view,
-                refreshing = viewModel.refreshing,
-                onRefresh = viewModel::reload,
-            )
+    PageFrame(
+        header = {
+            PageHeader(
+                title = if (view == ExpenseView.ANALYTICS) "Expense analytics" else "Expenses",
+                actions = {
+                    RefreshButton(viewModel.refreshing && data != null, viewModel::reload)
+                    SettingsButton()
+                },
+            ) {
+                MonthStrip(viewModel.month, onSelect = { month -> if (month != null) viewModel.selectMonth(month) })
+            }
         },
-        floatingActionButton = {
+        floating = {
             if (data != null && view == ExpenseView.ENTRIES) {
                 ExtendedFloatingActionButton(
                     onClick = viewModel::startAdding,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Add entry") },
+                    expanded = atTop,
+                    icon = { Icon(Icons.Default.Add, contentDescription = "Add entry") },
+                    text = { Text("Add entry", style = MaterialTheme.typography.titleSmall) },
+                    shape = RoundedCornerShape(18.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            when (val state = viewModel.state) {
-                ExpenseState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                is ExpenseState.Failed -> MessageCard(
-                    emoji = "⚠️",
-                    title = "Couldn't load expenses",
-                    body = state.message,
-                    actionLabel = "Try again",
-                    onAction = viewModel::reload,
-                    modifier = Modifier.align(Alignment.Center),
+    ) {
+        when (val state = viewModel.state) {
+            ExpenseState.Loading -> LoadingCards(heights = listOf(150.dp, 210.dp, 150.dp, 210.dp))
+            is ExpenseState.Failed -> MessageCard(
+                emoji = "⚠️",
+                title = "Couldn't load expenses",
+                body = state.message,
+                actionLabel = "Try again",
+                onAction = viewModel::reload,
+            )
+            is ExpenseState.Ready -> when (view) {
+                ExpenseView.ENTRIES -> ExpenseEntries(
+                    data = state.data,
+                    month = viewModel.month,
+                    error = viewModel.error,
+                    list = list,
+                    onEdit = viewModel::startEditing,
                 )
-                is ExpenseState.Ready -> when (view) {
-                    ExpenseView.ENTRIES -> ExpenseEntries(
-                        data = state.data,
-                        month = viewModel.month,
-                        error = viewModel.error,
-                        onMonthSelected = viewModel::selectMonth,
-                        onEdit = viewModel::startEditing,
-                    )
-                    ExpenseView.ANALYTICS -> ExpenseAnalytics(
-                        data = state.data,
-                        month = viewModel.month,
-                        includeFamily = viewModel.includeFamily,
-                        wholeYear = viewModel.wholeYear,
-                        error = viewModel.error,
-                        onMonthSelected = viewModel::selectMonth,
-                        onIncludeFamilyChange = viewModel::changeIncludeFamily,
-                        onWholeYearChange = viewModel::changeWholeYear,
-                    )
-                }
+                ExpenseView.ANALYTICS -> ExpenseAnalytics(
+                    data = state.data,
+                    month = viewModel.month,
+                    includeFamily = viewModel.includeFamily,
+                    wholeYear = viewModel.wholeYear,
+                    error = viewModel.error,
+                    onMonthSelected = viewModel::selectMonth,
+                    onIncludeFamilyChange = viewModel::changeIncludeFamily,
+                    onWholeYearChange = viewModel::changeWholeYear,
+                )
             }
         }
     }
 }
 
-@Composable
-private fun ExpenseHeader(
-    view: ExpenseView,
-    refreshing: Boolean,
-    onRefresh: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Brush.linearGradient(HeaderGradient))
-            .statusBarsPadding()
-            .padding(start = 24.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                if (view == ExpenseView.ANALYTICS) {
-                    Text("💸 Expenses", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
-                }
-                Text(
-                    text = if (view == ExpenseView.ANALYTICS) "Analytics" else "Expenses",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-            }
-            if (refreshing) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(12.dp)
-                        .size(24.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Reload from sheet", tint = Color.White)
-                }
-            }
-            SettingsButton()
-        }
+/** One month's entries, worked out once per month rather than while you scroll. */
+private class MonthEntries(data: ExpenseData, month: YearMonth) {
+    private val entries = data.transactions.filter { YearMonth.from(it.date) == month }
+        .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.time?.toSecondOfDay() ?: -1 }.thenByDescending { it.row })
+    val days: List<Day> = entries.groupBy { it.date }.map { (date, list) -> Day(date, list) }
+    val income: Double = entries.filter { it.isIncome }.sumOf { it.amount }
+    val expense: Double = entries.filter { it.countsAsExpense(includeFamily = false) }.sumOf { it.amount }
+    val family: Double = entries.filter { !it.isIncome && it.family }.sumOf { it.amount }
+
+    class Day(val date: LocalDate, val entries: List<Transaction>) {
+        val spent: Double = entries.filter { !it.isIncome }.sumOf { it.amount }
     }
 }
 
@@ -214,162 +162,139 @@ private fun ExpenseEntries(
     data: ExpenseData,
     month: YearMonth,
     error: String?,
-    onMonthSelected: (YearMonth) -> Unit,
+    list: LazyListState,
     onEdit: (Transaction) -> Unit,
 ) {
-    val entries = remember(data, month) {
-        data.transactions.filter { YearMonth.from(it.date) == month }
-            .sortedWith(compareByDescending<Transaction> { it.date.toEpochDay() }.thenByDescending { it.time?.toSecondOfDay() ?: -1 }.thenByDescending { it.row })
+    val entries = remember(data, month) { MonthEntries(data, month) }
+    val monthName = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    val palette = MaterialTheme.lipin.series
+    // A new month starts at its top; coming back to the same one stays where you were.
+    var shownMonth by rememberSaveable { mutableStateOf(month.toString()) }
+    LaunchedEffect(month) {
+        if (shownMonth != month.toString()) {
+            shownMonth = month.toString()
+            list.scrollToItem(0)
+        }
     }
-    val days = remember(entries) { entries.groupBy { it.date }.toList() }
-    val sides = Modifier.padding(horizontal = 16.dp)
 
     LazyColumn(
+        state = list,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = SCREEN_SIDE, top = 4.dp, end = SCREEN_SIDE, bottom = 96.dp),
     ) {
-        item { MonthPicker(selected = month, onSelect = onMonthSelected) }
-        if (error != null) {
-            item { ErrorBanner(error, sides) }
+        item(key = "totals") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (error != null) ErrorBanner(error)
+                MonthTotals(monthName, entries.income, entries.expense, entries.family)
+            }
         }
-        item {
-            MonthTotals(
-                income = entries.filter { it.isIncome }.sumOf { it.amount },
-                expense = entries.filter { it.countsAsExpense(includeFamily = false) }.sumOf { it.amount },
-                family = entries.filter { !it.isIncome && it.family }.sumOf { it.amount },
-                modifier = sides.padding(top = 8.dp, bottom = 8.dp),
-            )
-        }
-        if (entries.isEmpty()) {
-            item {
+        if (entries.days.isEmpty()) {
+            item(key = "empty") {
                 Text(
-                    text = "No entries in ${month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)} yet. Tap Add entry.",
+                    text = "No entries in $monthName yet. Tap Add entry.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = sides.padding(vertical = 24.dp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
                 )
             }
         }
-        days.forEach { (date, dayEntries) ->
-            item(key = "day-$date") {
-                Row(sides.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        entries.days.forEach { day ->
+            item(key = "day-${day.date}", contentType = "day") {
+                Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = date.format(DAY_HEADING),
+                        text = day.date.format(DAY_HEADING),
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { heading() },
                     )
-                    val spent = dayEntries.filter { !it.isIncome }.sumOf { it.amount }
-                    if (spent > 0) {
-                        Text(
-                            text = "spent ${formatMoney(spent)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    if (day.spent > 0) Note("spent ${formatMoney(day.spent)}")
                 }
             }
-            items(dayEntries, key = { "row-${it.row}" }) { entry ->
-                TransactionRow(entry, colorFor(entry.category, data.categories), onClick = { onEdit(entry) }, modifier = sides)
+            itemsIndexed(day.entries, key = { _, t -> "row-${t.row}" }, contentType = { _, _ -> "entry" }) { i, entry ->
+                TransactionRow(
+                    t = entry,
+                    color = colorFor(entry.category, data.categories, palette),
+                    isFirst = i == 0,
+                    isLast = i == day.entries.lastIndex,
+                    onClick = { onEdit(entry) },
+                )
             }
         }
     }
 }
 
+/** What the month came to: spent, income and family. */
 @Composable
-fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Text("Couldn't refresh, showing earlier data. $message", modifier = Modifier.padding(16.dp))
-    }
-}
-
-@Composable
-private fun MonthTotals(income: Double, expense: Double, family: Double, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        MoneyTile("Income", income, INCOME_GREEN, Modifier.weight(1f))
-        MoneyTile("Expense", expense, EXPENSE_RED, Modifier.weight(1f))
-        MoneyTile("Family", family, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-    }
-}
-
-@Composable
-fun MoneyTile(label: String, amount: Double, color: Color, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                text = formatMoney(amount),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = color,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+private fun MonthTotals(monthName: String, income: Double, expense: Double, family: Double) {
+    Column(Modifier.fillMaxWidth().clip(CARD_SHAPE).background(HeroBrush).padding(20.dp)) {
+        Text("Spent in $monthName", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
+        Text(formatMoney(expense), style = MaterialTheme.typography.displaySmall, color = Color.White, maxLines = 1)
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HeroFigure("Income", formatMoney(income), Modifier.weight(1f))
+            HeroFigure("Family", formatMoney(family), Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun TransactionRow(t: Transaction, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun HeroFigure(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.clip(TILE_SHAPE).background(Color.White.copy(alpha = 0.13f)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f))
+        Text(value, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** One entry. A day's entries share a card, so the first and last round its corners. */
+@Composable
+private fun TransactionRow(t: Transaction, color: Color, isFirst: Boolean, isLast: Boolean, onClick: () -> Unit) {
+    val top = if (isFirst) 22.dp else 0.dp
+    val bottom = if (isLast) 22.dp else 0.dp
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 1.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(color.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(categoryEmoji(t.category), fontSize = 20.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = t.remarks.ifBlank { t.category },
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = listOfNotNull(
-                        t.category.takeIf { t.remarks.isNotBlank() },
-                        t.mode.trim().takeIf { it.isNotEmpty() },
-                        t.time?.format(ENTRY_TIME),
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (t.family || t.associate.isNotBlank()) {
-                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (t.family) Tag("👪 Family")
-                        if (t.associate.isNotBlank()) {
-                            Tag("🤝 ${t.associate}" + (t.associatedAmount?.let { " · ${formatMoney(it)}" } ?: ""))
+        Column {
+            if (!isFirst) RowDivider(Modifier.padding(start = 68.dp))
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                EmojiBadge(categoryEmoji(t.category), color.copy(alpha = 0.16f), size = 40.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = t.remarks.ifBlank { t.category },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            t.category.takeIf { t.remarks.isNotBlank() },
+                            t.mode.trim().takeIf { it.isNotEmpty() },
+                            t.time?.format(ENTRY_TIME),
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (t.family || t.associate.isNotBlank()) {
+                        Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (t.family) Tag("👪 Family")
+                            if (t.associate.isNotBlank()) {
+                                Tag("🤝 ${t.associate}" + (t.associatedAmount?.let { " · ${formatMoney(it)}" } ?: ""))
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = (if (t.isIncome) "+" else "−") + formatMoney(t.amount),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (t.isIncome) MaterialTheme.lipin.income else MaterialTheme.colorScheme.onSurface,
+                )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = (if (t.isIncome) "+" else "−") + formatMoney(t.amount),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (t.isIncome) INCOME_GREEN else MaterialTheme.colorScheme.onSurface,
-            )
         }
     }
 }
@@ -387,191 +312,81 @@ private fun Tag(text: String) {
     }
 }
 
-/** The add / edit form, with every DE 2026 column except Balance. */
+/** The add / edit form, with every DE 2026 column except Balance. It slides over the pages. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExpenseEditor(
-    draft: ExpenseDraft,
-    modes: List<String>,
-    categories: List<String>,
-    saving: Boolean,
-    snackbar: SnackbarHostState,
-    quickRemarks: List<String>?,
-    quickRemarkActions: QuickRemarkActions,
-    onChange: ((ExpenseDraft) -> ExpenseDraft) -> Unit,
-    onSave: () -> Unit,
-    onClose: () -> Unit,
-) {
+fun ExpenseEditor(draft: ExpenseDraft, data: ExpenseData, viewModel: ExpenseViewModel, snackbar: SnackbarHostState) {
     var pickingDate by remember { mutableStateOf(false) }
     val isNew = draft.original == null
+    val onChange = viewModel::updateDraft
+    val quickRemarkActions = remember(viewModel) {
+        QuickRemarkActions(
+            add = viewModel::addQuickRemark,
+            edit = viewModel::editQuickRemark,
+            delete = viewModel::deleteQuickRemark,
+            restore = viewModel::restoreQuickRemark,
+        )
+    }
 
-    Scaffold(
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Brush.linearGradient(HeaderGradient))
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose, enabled = !saving) {
-                    Icon(Icons.Default.Close, contentDescription = "Close without saving", tint = Color.White)
-                }
-                Text(
-                    text = if (isNew) "New entry" else "Edit entry",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-            }
-        },
-        bottomBar = {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(16.dp),
-            ) {
-                Button(
-                    onClick = onSave,
-                    enabled = !saving,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                ) {
-                    if (saving) {
-                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                    } else {
-                        Text(if (isNew) "Save entry" else "Save changes", style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
+    Column(Modifier.fillMaxSize().imePadding()) {
+        PageHeader(
+            title = if (isNew) "New entry" else "Edit entry",
+            leading = { HeaderButton(Icons.Default.Close, "Close without saving", viewModel::closeEditor, enabled = !viewModel.saving) },
+        )
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = SCREEN_SIDE, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Expense / Income
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TypeTile("💸", "Expense", selected = !draft.isIncome, color = EXPENSE_RED, modifier = Modifier.weight(1f)) {
-                    onChange { it.copy(isIncome = false) }
-                }
-                TypeTile("💰", "Income", selected = draft.isIncome, color = INCOME_GREEN, modifier = Modifier.weight(1f)) {
-                    onChange { it.copy(isIncome = true) }
-                }
-            }
-
-            OutlinedTextField(
-                value = draft.amountText,
-                onValueChange = { text -> onChange { it.copy(amountText = text) } },
-                label = { Text(if (draft.isIncome) "Income amount" else "Expense amount") },
-                prefix = { Text("₹ ") },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(
-                    onClick = { pickingDate = true },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text("Date", style = MaterialTheme.typography.labelMedium)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = draft.date.format(FORM_DATE),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                    }
-                }
-                TimeField(
-                    label = "Time",
-                    time = draft.time,
-                    onTimeChange = { t -> onChange { it.copy(time = t) } },
-                    modifier = Modifier.weight(1f),
+            AppCard {
+                Segmented(
+                    options = listOf(false to "Expense", true to "Income"),
+                    selected = draft.isIncome,
+                    onSelect = { income -> onChange { it.copy(isIncome = income) } },
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
-
-            FieldGroup("Mode") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (modes + listOfNotNull(draft.mode.takeIf { it.isNotBlank() && it !in modes })).forEach { mode ->
-                        FilterChip(
-                            selected = mode == draft.mode,
-                            onClick = { onChange { it.copy(mode = mode) } },
-                            label = { Text(mode.trim()) },
-                        )
-                    }
+                AmountField(draft.amountText, draft.isIncome) { text -> onChange { it.copy(amountText = text) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DateField(draft.date, onClick = { pickingDate = true }, modifier = Modifier.weight(1f))
+                    TimeField(
+                        label = "Time",
+                        time = draft.time,
+                        onTimeChange = { t -> onChange { it.copy(time = t) } },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 
-            FieldGroup("Category") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (categories + listOfNotNull(draft.category.takeIf { it.isNotBlank() && it !in categories })).forEach { category ->
-                        FilterChip(
-                            selected = category == draft.category,
-                            onClick = { onChange { it.copy(category = category) } },
-                            label = { Text("${categoryEmoji(category)} ${category.trim()}") },
-                        )
-                    }
-                }
+            AppCard {
+                Note("Mode")
+                ChipGroup(data.modes, draft.mode, { it.trim() }) { mode -> onChange { it.copy(mode = mode) } }
+                RowDivider()
+                Note("Category")
+                ChipGroup(data.categories, draft.category, { "${categoryEmoji(it)} ${it.trim()}" }) { category -> onChange { it.copy(category = category) } }
             }
 
-            Surface(
+            SwitchRow(
+                emoji = "👪",
+                title = "Family (Fam.)",
+                subtitle = "Left out of expense totals unless you include family",
                 checked = draft.family,
                 onCheckedChange = { checked -> onChange { it.copy(family = checked) } },
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("👪", fontSize = 22.sp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Family (Fam.)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "Left out of expense totals unless you include family",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = draft.family, onCheckedChange = null)
-                }
-            }
+            )
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+            AppCard {
+                LabelledTextField(
+                    label = "Remarks",
                     value = draft.remarks,
                     onValueChange = { text -> onChange { it.copy(remarks = text) } },
-                    label = { Text("Remarks") },
-                    placeholder = { Text("For example: Bike stand") },
+                    placeholder = "For example: Bike stand",
                     minLines = 2,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 // Tap a quick action to fill Remarks with it; you can still edit the text after.
                 QuickRemarksSection(
-                    items = quickRemarks,
+                    items = viewModel.quickRemarks,
                     remarks = draft.remarks,
                     snackbar = snackbar,
                     onPick = { text -> onChange { it.copy(remarks = text) } },
@@ -579,30 +394,31 @@ private fun ExpenseEditor(
                 )
             }
 
-            FieldGroup("Associates (optional)") {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
+            Section("🤝", "Associates", trailing = { Note("Optional") }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LabelledTextField(
+                        label = "Person",
                         value = draft.associate,
                         onValueChange = { text -> onChange { it.copy(associate = text) } },
-                        label = { Text("Person") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1.3f),
+                        modifier = Modifier.weight(1.2f),
                     )
-                    OutlinedTextField(
+                    LabelledTextField(
+                        label = "Amount",
                         value = draft.associatedAmountText,
                         onValueChange = { text -> onChange { it.copy(associatedAmountText = text) } },
-                        label = { Text("Amount") },
-                        prefix = { Text("₹ ") },
+                        prefix = "₹ ",
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
+        }
+        Box(Modifier.navigationBarsPadding().padding(horizontal = SCREEN_SIDE, vertical = 10.dp)) {
+            SaveButton(viewModel.saving, if (isNew) "Save entry" else "Save changes", viewModel::saveDraft)
         }
     }
 
@@ -619,46 +435,52 @@ private fun ExpenseEditor(
     }
 }
 
-/** A small heading with its field(s) right underneath. */
+/** The amount, large, in the colour of what it is. */
 @Composable
-private fun FieldGroup(label: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        content()
+private fun AmountField(text: String, isIncome: Boolean, onChange: (String) -> Unit) {
+    val lipin = MaterialTheme.lipin
+    val color by animateColorAsState(if (isIncome) lipin.income else lipin.expense, label = "amount")
+    val style = MaterialTheme.typography.displaySmall.copy(color = color)
+    val label = if (isIncome) "Income amount" else "Expense amount"
+    AppTextField(
+        value = text,
+        onValueChange = onChange,
+        placeholder = null,
+        prefix = "₹ ",
+        singleLine = true,
+        textStyle = style,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        label = label,
+    )
+}
+
+/** The entry's date, looking like the time next to it. */
+@Composable
+private fun DateField(date: LocalDate, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        shape = TILE_SHAPE,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.heightIn(min = 62.dp).padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("Date", style = MaterialTheme.typography.labelMedium, modifier = Modifier.alpha(0.8f))
+            Text(date.format(FORM_DATE), style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.heightIn(min = 25.dp).wrapContentHeight())
+        }
     }
 }
 
+/** One choice out of [options], plus what's already chosen if the sheet's list no longer has it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TypeTile(
-    emoji: String,
-    label: String,
-    selected: Boolean,
-    color: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        selected = selected,
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) color else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 14.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(emoji, fontSize = 20.sp)
-            Spacer(Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+private fun ChipGroup(options: List<String>, chosen: String, label: (String) -> String, onPick: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        (options + listOfNotNull(chosen.takeIf { it.isNotBlank() && it !in options })).forEach { option ->
+            AppChip(label(option), selected = option == chosen, onClick = { onPick(option) })
         }
     }
 }

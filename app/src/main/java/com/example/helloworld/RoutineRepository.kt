@@ -7,6 +7,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatterBuilder
 import java.time.format.ResolverStyle
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -29,16 +30,9 @@ class RoutineRepository(private val api: SheetsApi) {
     /** Loads [date]'s row, or returns null if the sheet has no row for that date. */
     suspend fun load(date: LocalDate): LoadedDay? {
         val tab = SheetConfig.TAB_NAME
-        val row = findRow(tab, date) ?: return null
-
-        val reply = api.getCells(
-            range = "${quote(tab)}!A$row:$LAST_COLUMN$row",
-            fields = "sheets(data(rowData(values(effectiveValue,formattedValue,dataValidation))))",
-        )
-        val cells = reply.optJSONArray("sheets")?.optJSONObject(0)
-            ?.optJSONArray("data")?.optJSONObject(0)
-            ?.optJSONArray("rowData")?.optJSONObject(0)
-            ?.optJSONArray("values")
+        val (row, cells) = rowsSeen[date]?.let { knownRow(tab, date, it) }
+            ?: findRow(tab, date)?.let { it to rowCells(tab, it) }
+            ?: return null
 
         var entry = DayEntry()
         val options = mutableMapOf<RoutineField, List<String>>()
@@ -61,6 +55,39 @@ class RoutineRepository(private val api: SheetsApi) {
 
         return LoadedDay(row, entry, options)
     }
+
+    /**
+     * [row]'s cells in one request, if [date] is still in that row and the headings still match.
+     * Null when the sheet has moved on, so the row has to be looked up again.
+     */
+    private suspend fun knownRow(tab: String, date: LocalDate, row: Int): Pair<Int, JSONArray?>? {
+        val reply = try {
+            api.getCells(
+                listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A$row:$LAST_COLUMN$row"),
+                CELL_FIELDS,
+            )
+        } catch (e: SheetsApiException) {
+            // 400: rows were deleted and the sheet no longer reaches that far.
+            if (e.httpCode == 400) return null else throw e
+        }
+        val data = reply.optJSONArray("sheets")?.optJSONObject(0)?.optJSONArray("data")
+        fun cells(part: Int): JSONArray? =
+            data?.optJSONObject(part)?.optJSONArray("rowData")?.optJSONObject(0)?.optJSONArray("values")
+
+        val headings = cells(0)
+        val same = RoutineField.entries.all { field ->
+            headings?.optJSONObject(field.columnIndex)?.optString("formattedValue").orEmpty().trim().equals(field.header, ignoreCase = true)
+        }
+        val value = cells(1)?.optJSONObject(0)?.optJSONObject("effectiveValue")
+        val found = dateOf(value?.opt("numberValue") ?: value?.opt("stringValue"))
+        return if (same && found == date) row to cells(1) else null
+    }
+
+    private suspend fun rowCells(tab: String, row: Int): JSONArray? =
+        api.getCells("${quote(tab)}!A$row:$LAST_COLUMN$row", CELL_FIELDS).optJSONArray("sheets")?.optJSONObject(0)
+            ?.optJSONArray("data")?.optJSONObject(0)
+            ?.optJSONArray("rowData")?.optJSONObject(0)
+            ?.optJSONArray("values")
 
     /** The Game column's dropdown choices, from the first weeks' rows (every day shares one list). */
     suspend fun loadGames(): List<String> {
@@ -238,12 +265,13 @@ class RoutineRepository(private val api: SheetsApi) {
         checkHeaders(tab, ranges?.optJSONObject(1)?.optJSONArray("values"))
 
         val column = ranges?.optJSONObject(0)?.optJSONArray("values")?.optJSONArray(0) ?: return emptyMap()
-        val found = mutableMapOf<LocalDate, Int>()
+        val all = mutableMapOf<LocalDate, Int>()
         for (i in 0 until column.length()) {
             val date = dateOf(column.opt(i)) ?: continue
-            if (date in dates && date !in found) found[date] = i + 1
+            if (date !in all) all[date] = i + 1
         }
-        return found
+        rowsSeen.putAll(all)
+        return all.filterKeys { it in dates }
     }
 
     private fun checkHeaders(tab: String, columns: JSONArray?) {
@@ -317,6 +345,12 @@ class RoutineRepository(private val api: SheetsApi) {
 
     private companion object {
         const val MINUTES_PER_DAY = 1440.0
+
+        /** What the app reads about a day's cells. */
+        const val CELL_FIELDS = "sheets(data(rowData(values(effectiveValue,formattedValue,dataValidation))))"
+
+        /** The row each date was last found in. Only a hint for reading: it's checked every time. */
+        val rowsSeen = ConcurrentHashMap<LocalDate, Int>()
 
         /** How far down the Game column to look for its dropdown. */
         const val GAME_ROWS = 40

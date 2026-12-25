@@ -1,7 +1,6 @@
 package com.example.helloworld
 
 import androidx.compose.ui.graphics.Color
-import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -123,15 +122,20 @@ private fun parseAmount(text: String): Double? =
 private fun plainAmount(amount: Double): String =
     if (amount % 1.0 == 0.0) amount.roundToLong().toString() else amount.toString()
 
-private val INDIAN = Locale.forLanguageTag("en-IN")
-
 /** ₹1,23,456.50 (Indian grouping). Whole amounts drop the ".00". */
 fun formatMoney(amount: Double): String {
-    val format = NumberFormat.getCurrencyInstance(INDIAN)
-    val whole = abs(amount % 1.0) < 0.005
-    format.minimumFractionDigits = if (whole) 0 else 2
-    format.maximumFractionDigits = if (whole) 0 else 2
-    return format.format(amount)
+    val paise = (abs(amount) * 100).roundToLong()
+    val rupees = (paise / 100).toString()
+    val rest = (paise % 100).toInt()
+    // The last three digits, then pairs: 12,34,567.
+    val grouped = if (rupees.length <= 3) rupees else {
+        rupees.dropLast(3).reversed().chunked(2).joinToString(",").reversed() + "," + rupees.takeLast(3)
+    }
+    return buildString {
+        if (amount < 0 && paise > 0) append('-')
+        append('₹').append(grouped)
+        if (rest > 0) append('.').append(rest.toString().padStart(2, '0'))
+    }
 }
 
 /** Short labels for charts: ₹850, ₹12.5k, ₹1.9L. */
@@ -170,18 +174,11 @@ fun categoryEmoji(category: String): String = when (category.trim().lowercase())
 fun isIncomeCategory(category: String): Boolean =
     category.trim().lowercase().let { "reward" in it || "interest" in it }
 
-val INCOME_GREEN = Color(0xFF16A34A)
-val EXPENSE_RED = Color(0xFFE11D48)
-
-private val PALETTE = listOf(
-    Color(0xFF6366F1), Color(0xFF14B8A6), Color(0xFFF59E0B), Color(0xFFF43F5E),
-    Color(0xFF8B5CF6), Color(0xFF22C55E), Color(0xFF0EA5E9), Color(0xFFEC4899),
-    Color(0xFF84CC16), Color(0xFFF97316), Color(0xFF64748B), Color(0xFFA855F7),
-    Color(0xFF06B6D4), Color(0xFFEAB308),
-)
-
-/** A steady colour per name: its place in [known] (the sheet's dropdown), otherwise by name. */
-fun colorFor(name: String, known: List<String>): Color {
+/**
+ * A steady colour per name from [palette] (the theme's series colours): its place in [known], the
+ * sheet's dropdown, otherwise by name. It stays the same whatever else is shown.
+ */
+fun colorFor(name: String, known: List<String>, palette: List<Color>): Color {
     val index = known.indexOfFirst { it.trim() == name.trim() }
-    return PALETTE[(if (index >= 0) index else abs(name.hashCode())) % PALETTE.size]
+    return palette[(if (index >= 0) index else abs(name.hashCode() % palette.size)) % palette.size]
 }
