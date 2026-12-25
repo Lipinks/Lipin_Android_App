@@ -86,6 +86,8 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         private set
     private var recentWindow: List<LocalDate> = emptyList()
     private var recentEntries: Map<LocalDate, DayEntry> = emptyMap()
+    /** The Game dropdown's choices: anything else typed there is a holiday's reason. */
+    private var recentGames: List<String> = emptyList()
     /** The window being fetched or already fetched, so moving between days doesn't fetch again. */
     private var requestedWindow: List<LocalDate>? = null
     private var recentJob: Job? = null
@@ -217,7 +219,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
                 // Saving one of the last 7 days may complete it.
                 if (forDate in recentWindow) {
                     recentEntries = recentEntries + (forDate to toSave)
-                    incompleteDays = RecentDays.incomplete(recentEntries, recentWindow)
+                    incompleteDays = RecentDays.incomplete(recentEntries, recentWindow, recentGames)
                 }
                 val count = changes.size
                 messageChannel.send("Saved $count change${if (count == 1) "" else "s"} to your sheet ✓")
@@ -304,10 +306,13 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         recentJob = viewModelScope.launch {
             try {
                 val token = accessToken() ?: return@launch
-                val entries = RoutineRepository(SheetsApi(token)).loadEntries(window)
+                val repository = RoutineRepository(SheetsApi(token))
+                val entries = repository.loadEntries(window)
+                val games = repository.loadGames()
                 recentWindow = window
                 recentEntries = entries
-                incompleteDays = RecentDays.incomplete(entries, window)
+                recentGames = games
+                incompleteDays = RecentDays.incomplete(entries, window, games)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

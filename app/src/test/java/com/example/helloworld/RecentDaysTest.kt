@@ -10,6 +10,8 @@ class RecentDaysTest {
 
     private fun day(month: Int, dayOfMonth: Int) = LocalDate.of(2026, month, dayOfMonth)
 
+    private val games = listOf("1st floor - Lunch", "Video Games - Break")
+
     /** Every progress field of [date] filled. */
     private fun complete(date: LocalDate): DayEntry =
         DayEntry.progressFields(date).fold(DayEntry()) { entry, field ->
@@ -35,7 +37,7 @@ class RecentDaysTest {
 
         assertEquals(
             listOf(IncompleteDay(day(11, 24), 13, 14), IncompleteDay(day(11, 28), 1, 4)),
-            RecentDays.incomplete(entries, window),
+            RecentDays.incomplete(entries, window, games),
         )
     }
 
@@ -44,8 +46,20 @@ class RecentDaysTest {
         val sunday = day(11, 22)
         val entry = DayEntry().withTime(RoutineField.WAKE_UP, LocalTime.of(8, 0)).withTime(RoutineField.SLEEP, LocalTime.of(23, 0))
         // Without the T-shirt and shorts the day isn't complete.
-        assertEquals(listOf(IncompleteDay(sunday, 2, 4)), RecentDays.incomplete(mapOf(sunday to entry), listOf(sunday)))
+        assertEquals(listOf(IncompleteDay(sunday, 2, 4)), RecentDays.incomplete(mapOf(sunday to entry), listOf(sunday), games))
         val dressed = entry.withText(RoutineField.T_SHIRT, "Orange").withText(RoutineField.SHORTS, "Grey - Checked")
-        assertEquals(emptyList<IncompleteDay>(), RecentDays.incomplete(mapOf(sunday to dressed), listOf(sunday)))
+        assertEquals(emptyList<IncompleteDay>(), RecentDays.incomplete(mapOf(sunday to dressed), listOf(sunday), games))
+    }
+
+    @Test
+    fun aWeekdayHolidayNeedsOnlyTheWeekendEntries() {
+        val tuesday = day(11, 17)
+        val holiday = DayEntry()
+            .withText(RoutineField.GAME, "Passport application - Casual leave")
+            .withTime(RoutineField.WAKE_UP, LocalTime.of(7, 30))
+            .withTime(RoutineField.SLEEP, LocalTime.of(0, 45))
+        assertEquals(listOf(IncompleteDay(tuesday, 2, 4)), RecentDays.incomplete(mapOf(tuesday to holiday), listOf(tuesday), games))
+        val dressed = holiday.withText(RoutineField.T_SHIRT, "Orange").withText(RoutineField.SHORTS, "Grey - Checked")
+        assertEquals(emptyList<IncompleteDay>(), RecentDays.incomplete(mapOf(tuesday to dressed), listOf(tuesday), games))
     }
 }

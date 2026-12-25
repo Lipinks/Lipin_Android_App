@@ -405,7 +405,11 @@ private fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, 
 
     Scaffold(
         topBar = {
-            val tracked = DayEntry.progressFields(date)
+            // A holiday (a reason typed in Game) tracks the same few entries as a weekend.
+            val tracked = when (day) {
+                is DayState.Ready -> viewModel.entry.progressFields(date, day.options[RoutineField.GAME].orEmpty())
+                else -> DayEntry.progressFields(date)
+            }
             DayHeader(
                 date = date,
                 filled = if (day is DayState.Ready) viewModel.entry.filledCount(tracked) else 0,
@@ -487,6 +491,7 @@ private fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, 
                         entry = viewModel.entry,
                         options = day.options,
                         isWeekend = DayEntry.isWeekend(date),
+                        holidayReason = viewModel.entry.holidayReason(day.options[RoutineField.GAME].orEmpty()),
                         onChange = viewModel::update,
                         outfitPicker = {
                             OutfitPicker(
@@ -749,6 +754,7 @@ fun RoutineForm(
     options: Map<RoutineField, List<String>>,
     isWeekend: Boolean,
     onChange: ((DayEntry) -> DayEntry) -> Unit,
+    holidayReason: String? = null,
     outfitPicker: @Composable () -> Unit = {},
 ) {
     @Composable
@@ -793,7 +799,10 @@ fun RoutineForm(
             }
         }
         if (isWeekend) {
-            item { WeekendCard() }
+            item { DayOffCard("🏖️", "WEEKEND", "No office today. Enjoy!") }
+        } else if (holidayReason != null) {
+            item { DayOffCard("🎉", "HOLIDAY", holidayReason) }
+            item { HolidayReason(entry, onChange) }
         } else {
             officeSections(entry, options, onChange, { Time(it) }, { Choice(it) })
         }
@@ -828,30 +837,50 @@ fun RoutineForm(
     }
 }
 
-/** Shown on Saturdays and Sundays instead of the office sections. */
+/** The reason typed in Game, which makes a weekday a holiday. Removing it brings the office sections back. */
 @Composable
-private fun WeekendCard() {
+private fun HolidayReason(entry: DayEntry, onChange: ((DayEntry) -> DayEntry) -> Unit) {
+    Section("📝", "Holiday reason") {
+        // Without the game choices only the reason shows as a chip.
+        MultiChoiceField(
+            label = "${RoutineField.GAME.label} column",
+            value = entry.text(RoutineField.GAME),
+            options = emptyList(),
+            onChange = { change -> onChange { it.withText(RoutineField.GAME, change(it.text(RoutineField.GAME))) } },
+        )
+        Text(
+            text = "Working after all? Tap the reason to remove it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Shown on weekends and holidays instead of the office sections. */
+@Composable
+private fun DayOffCard(emoji: String, title: String, subtitle: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(Brush.linearGradient(HeaderGradient))
-            .padding(vertical = 28.dp),
+            .padding(horizontal = 20.dp, vertical = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("🏖️", fontSize = 40.sp)
+            Text(emoji, fontSize = 40.sp)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "WEEKEND",
+                text = title,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 4.sp,
                 color = Color.White,
             )
             Text(
-                text = "No office today. Enjoy!",
+                text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
                 color = Color.White.copy(alpha = 0.85f),
             )
         }

@@ -106,16 +106,35 @@ data class DayEntry(
         if (field.kind == FieldKind.TIME) time(field) != null else text(field).isNotBlank()
     }
 
+    /**
+     * Why this day is a holiday, or null if it's a working day. On a holiday you type the reason
+     * in Game ("Sick leave") instead of picking one of [games], the column's dropdown choices.
+     * A day with an office time is a working day whatever Game says, so a half day, or a game
+     * that isn't in the dropdown, still tracks the office fields.
+     */
+    fun holidayReason(games: List<String>): String? {
+        val picks = MultiChoice.split(text(RoutineField.GAME))
+        // Without the dropdown's choices a game can't be told from a reason.
+        if (picks.isEmpty() || games.isEmpty()) return null
+        if (time(RoutineField.OFFICE_IN) != null || time(RoutineField.OFFICE_OUT) != null) return null
+        val played = picks.any { pick -> games.any { it.trim().equals(pick, ignoreCase = true) } }
+        return if (played) null else text(RoutineField.GAME).trim()
+    }
+
+    /** The fields the progress bar tracks for this entry on [date]: a holiday counts like a weekend. */
+    fun progressFields(date: LocalDate, games: List<String>): List<RoutineField> =
+        if (holidayReason(games) != null) DAY_OFF_PROGRESS_FIELDS else progressFields(date)
+
     companion object {
         fun isWeekend(date: LocalDate): Boolean =
             date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
 
-        /** The fields the progress bar tracks on [date]. Weekends hide the office fields. */
+        /** The fields the progress bar tracks on [date], before knowing whether it's a holiday. */
         fun progressFields(date: LocalDate): List<RoutineField> =
-            if (isWeekend(date)) WEEKEND_PROGRESS_FIELDS else PROGRESS_FIELDS
+            if (isWeekend(date)) DAY_OFF_PROGRESS_FIELDS else PROGRESS_FIELDS
 
-        /** On a Saturday or Sunday only wake up, T-shirt, shorts and sleep count. */
-        private val WEEKEND_PROGRESS_FIELDS: List<RoutineField> = listOf(
+        /** On a Saturday, Sunday or holiday only wake up, T-shirt, shorts and sleep count. */
+        private val DAY_OFF_PROGRESS_FIELDS: List<RoutineField> = listOf(
             RoutineField.WAKE_UP,
             RoutineField.T_SHIRT, RoutineField.SHORTS,
             RoutineField.SLEEP,

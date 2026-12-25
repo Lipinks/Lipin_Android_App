@@ -54,8 +54,27 @@ class RoutineRepository(private val api: SheetsApi) {
                 options[field] = dropdownOptions(cell)
             }
         }
+        // A holiday's Game cell often has no dropdown, so take the choices from the other days.
+        if (options[RoutineField.GAME].isNullOrEmpty() && !DayEntry.isWeekend(date)) {
+            options[RoutineField.GAME] = loadGames()
+        }
 
         return LoadedDay(row, entry, options)
+    }
+
+    /** The Game column's dropdown choices, from the first weeks' rows (every day shares one list). */
+    suspend fun loadGames(): List<String> {
+        val column = RoutineField.GAME.column
+        val reply = api.getCells(
+            range = "${quote(SheetConfig.TAB_NAME)}!${column}2:$column$GAME_ROWS",
+            fields = "sheets(data(rowData(values(dataValidation))))",
+        )
+        val rows = reply.optJSONArray("sheets")?.optJSONObject(0)
+            ?.optJSONArray("data")?.optJSONObject(0)
+            ?.optJSONArray("rowData") ?: return emptyList()
+        return (0 until rows.length())
+            .flatMap { dropdownOptions(rows.optJSONObject(it)?.optJSONArray("values")?.optJSONObject(0)) }
+            .distinct()
     }
 
     /** Writes the given [fields] of [entry] into [date]'s row. Other cells are left alone. */
@@ -298,6 +317,9 @@ class RoutineRepository(private val api: SheetsApi) {
 
     private companion object {
         const val MINUTES_PER_DAY = 1440.0
+
+        /** How far down the Game column to look for its dropdown. */
+        const val GAME_ROWS = 40
 
         /** The right-most column the app reads, for example "AB". */
         val LAST_COLUMN: String = RoutineField.entries.maxBy { it.columnIndex }.column
