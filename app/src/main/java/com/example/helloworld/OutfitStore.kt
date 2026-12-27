@@ -32,14 +32,14 @@ class OutfitStore(private val context: Context) {
     private val listFile = File(folder, "outfits.json")
 
     suspend fun load(): WardrobeJson.Saved = withContext(Dispatchers.IO) {
-        if (listFile.exists()) WardrobeJson.decode(listFile.readText()) else WardrobeJson.Saved(emptyList(), emptyList())
+        if (listFile.exists()) WardrobeJson.decode(listFile.readText()) else WardrobeJson.Saved()
     }
 
     /** Saves the list, writing a new file first so a crash can't leave half a list. */
-    suspend fun save(garments: List<Garment>, pendingDeletes: List<String>, synced: Map<String, String>) = withContext(Dispatchers.IO) {
+    suspend fun save(saved: WardrobeJson.Saved) = withContext(Dispatchers.IO) {
         folder.mkdirs()
         val temp = File(folder, "outfits.json.tmp")
-        temp.writeText(WardrobeJson.encode(garments, pendingDeletes, synced))
+        temp.writeText(WardrobeJson.encode(saved))
         if (!temp.renameTo(listFile)) {
             listFile.delete()
             if (!temp.renameTo(listFile)) throw IOException("Couldn't save the clothes list.")
@@ -71,8 +71,10 @@ class OutfitStore(private val context: Context) {
     }
 
     suspend fun deletePhoto(name: String) = withContext(Dispatchers.IO) {
-        OutfitPhotos.forget(photoFile(name))
-        photoFile(name).delete()
+        if (name.isNotEmpty()) {
+            OutfitPhotos.forget(photoFile(name))
+            photoFile(name).delete()
+        }
     }
 
     private fun decode(uri: Uri): Bitmap {

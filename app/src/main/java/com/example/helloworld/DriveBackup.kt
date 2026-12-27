@@ -150,6 +150,7 @@ class WardrobeBackup(private val drive: DriveApi, private val store: OutfitStore
         pendingDeletes.forEach { drive.trash(it) }
         var current = garments
         for (garment in garments) {
+            if (garment.photo.isEmpty()) continue
             val name = driveName(garment)
             suspend fun uploadIt() = garment.copy(driveId = drive.upload(name, PHOTO_TYPE, store.readPhoto(garment.photo), folder), driveName = name)
             val updated = when {

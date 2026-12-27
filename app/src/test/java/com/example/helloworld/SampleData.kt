@@ -154,6 +154,9 @@ object SampleData {
 
     private val garmentColors = listOf(0xFF7DB4E6, 0xFFE8E4DA, 0xFF7A8B4F, 0xFF7B2D3B, 0xFF2C3E63, 0xFFC9A227)
 
+    private val brands = listOf("Lucido", "Campsvink", "Netplay", "Ben Harley")
+    private val patterns = listOf("Checked", "Plain", "Printed", "Striped", "Design weaving")
+
     /** Saves simple drawn "photos" and their list where the app keeps the real ones. */
     fun writeWardrobe(app: Application) {
         val photos = File(app.filesDir, "wardrobe/photos").apply { mkdirs() }
@@ -165,10 +168,17 @@ object SampleData {
             list.map { name ->
                 val file = "g$n.png"
                 drawGarment(File(photos, file), garmentColors[n % garmentColors.size].toInt(), kind)
-                Garment("g$n", file, kind, name, driveId = "d$n", addedAt = (n++).toLong())
+                val details = mapOf(
+                    Detail.BRAND to brands[n % brands.size], Detail.COLOR to "Sky Blue", Detail.PATTERN to patterns[n % patterns.size],
+                    Detail.MATERIAL to if (n % 4 == 0) "Synthetic" else "Cotton", Detail.SLEEVE to if (n % 3 == 0) "Half" else "Full",
+                    Detail.SIZE to "40", Detail.SIZE_LETTER to "Comfort fit / L", Detail.PURCHASED to "2025-09-14",
+                    Detail.CONDITION to if (n % 5 == 0) "Fading" else "", Detail.IN_QUEUE to if (n % 5 == 4) Detail.NO else "",
+                ).filterValues { it.isNotEmpty() }
+                // One without a photo.
+                Garment("g$n", if (n == 2) "" else file, kind, name, driveId = if (n == 2) null else "d$n", addedAt = (n++).toLong(), details = details)
             }
         } + Garment("g$n", "g0.png", null, "", driveId = null, addedAt = 99)
-        File(app.filesDir, "wardrobe/outfits.json").writeText(WardrobeJson.encode(garments))
+        File(app.filesDir, "wardrobe/outfits.json").writeText(WardrobeJson.encode(WardrobeJson.Saved(garments)))
     }
 
     private fun drawGarment(file: File, color: Int, kind: GarmentKind) {

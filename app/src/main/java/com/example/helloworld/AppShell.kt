@@ -212,7 +212,8 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     val draft = expenseViewModel.draft
     val expenseData = (expenseViewModel.state as? ExpenseState.Ready)?.data
     val editingExpense = draft != null && expenseData != null
-    val covered = showingSettings || showingWardrobe || editingExpense
+    val clothesDraft = wardrobe.draft
+    val covered = showingSettings || showingWardrobe || editingExpense || clothesDraft != null
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Every page header can open Settings.
@@ -247,14 +248,17 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
             SettingsScreen(snackbar, onClose = { showingSettings = false })
         }
         SlideOver(showingWardrobe, onBack = { showingWardrobe = false }) {
-            val options = (dayViewModel.day as? DayState.Ready)?.options.orEmpty()
-            WardrobeScreen(
-                wardrobe = wardrobe,
-                options = GarmentKind.entries.associateWith { options[it.field].orEmpty() },
-                onClose = { showingWardrobe = false },
-            )
+            WardrobeScreen(wardrobe, onClose = { showingWardrobe = false })
         }
-        // The form keeps its last contents while it slides away.
+        // The forms keep their last contents while they slide away.
+        val lastClothes = remember { arrayOfNulls<ClothesDraft>(1) }
+        if (clothesDraft != null) lastClothes[0] = clothesDraft
+        SlideOver(clothesDraft != null, fromBelow = true, onBack = wardrobe::closeDraft) {
+            val options = (dayViewModel.day as? DayState.Ready)?.options.orEmpty()
+            val garments = wardrobe.garments.orEmpty()
+            val listed = remember(options, garments, wardrobe.history) { listedNames(options, garments, wardrobe.history) }
+            lastClothes[0]?.let { ClothesEditor(it, wardrobe, listed) }
+        }
         val lastDraft = remember { arrayOfNulls<ExpenseDraft>(1) }
         if (draft != null) lastDraft[0] = draft
         SlideOver(editingExpense, fromBelow = true, onBack = expenseViewModel::closeEditor) {

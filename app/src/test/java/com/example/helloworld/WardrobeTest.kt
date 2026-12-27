@@ -84,12 +84,20 @@ class WardrobeTest {
 
     @Test
     fun listSurvivesSavingAndLoading() {
-        val garments = listOf(blueCheck.copy(driveId = "drive123", driveName = "Shirt - Blue check.webp"), unsorted)
-        val synced = mapOf("a" to "SHIRT|Blue check")
-        val saved = WardrobeJson.decode(WardrobeJson.encode(garments, pendingDeletes = listOf("old1"), synced = synced))
-        assertEquals(garments, saved.garments)
-        assertEquals(listOf("old1"), saved.pendingDeletes)
-        assertEquals(synced, saved.synced)
+        val details = mapOf(Detail.BRAND to "Lucido", Detail.PURCHASED to "2026-07-26", Detail.CONDITION to "")
+        val garments = listOf(
+            blueCheck.copy(driveId = "drive123", driveName = "Shirt - Blue check.webp", details = details),
+            unsorted,
+            greyShorts.copy(photo = ""),
+        )
+        val before = WardrobeJson.Saved(
+            garments = garments,
+            pendingDeletes = listOf("old1"),
+            synced = mapOf("a" to "SHIRT|Blue check"),
+            syncedDetails = mapOf("a" to mapOf(Detail.BRAND to "Lucido"), "i" to emptyMap()),
+            toList = listOf("i"),
+        )
+        assertEquals(before, WardrobeJson.decode(WardrobeJson.encode(before)))
         assertEquals(emptyList<Garment>(), WardrobeJson.decode("not json").garments)
         assertTrue(blueCheck.isLinked)
         assertFalse(unsorted.isLinked)

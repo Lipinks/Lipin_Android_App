@@ -15,12 +15,12 @@ enum class GarmentKind(val field: RoutineField, val label: String, val plural: S
 }
 
 /**
- * One clothing photo: a shirt, pant, T-shirt or shorts, named like its choice in your Daily
+ * One piece of clothing: a shirt, pant, T-shirt or shorts, named like its choice in your Daily
  * Routines dropdown. Wearing it means that day's cell for its kind holds [name].
  */
 data class Garment(
     val id: String,
-    /** The photo's file name in the app's wardrobe folder. */
+    /** The photo's file name in the app's wardrobe folder, or "" without a photo. */
     val photo: String,
     /** What it is, or null until you say. */
     val kind: GarmentKind? = null,
@@ -32,7 +32,12 @@ data class Garment(
     val driveName: String? = null,
     /** When it was added. Ones never worn keep this order at the front of their queue. */
     val addedAt: Long = 0,
+    /** Brand, colour, size …: its own columns in the Outfit Tracker tab. One that's empty is left out. */
+    val details: Map<Detail, String> = emptyMap(),
 ) {
+    /** Has a photo that isn't on Drive yet. */
+    val needsBackup: Boolean get() = photo.isNotEmpty() && driveId == null
+
     /** Has a kind and a name, so it can be picked and tracked. */
     val isLinked: Boolean get() = kind != null && name.isNotBlank()
 
@@ -93,12 +98,13 @@ object WardrobeQueue {
 object WardrobeJson {
 
     /**
-     * [pendingDeletes] are Drive photos still to bin after garments were removed offline;
-     * [synced] is what the Outfit Tracker tab said for each garment at the last sync.
+     * [Saved.pendingDeletes] are Drive photos still to bin after garments were removed offline;
+     * [Saved.synced] and [Saved.syncedDetails] are what the Outfit Tracker tab said for each garment
+     * at the last sync; [Saved.toList] are garments whose names still have to go in the sheet's dropdown.
      */
-    fun encode(garments: List<Garment>, pendingDeletes: List<String> = emptyList(), synced: Map<String, String> = emptyMap()): String {
+    fun encode(saved: Saved): String {
         val list = JSONArray()
-        garments.forEach { g ->
+        saved.garments.forEach { g ->
             list.put(
                 JSONObject()
                     .put("id", g.id)
@@ -108,15 +114,32 @@ object WardrobeJson {
                     .put("driveId", g.driveId ?: JSONObject.NULL)
                     .put("driveName", g.driveName ?: JSONObject.NULL)
                     .put("addedAt", g.addedAt)
+                    .put("details", encodeDetails(g.details))
             )
         }
         val root = JSONObject().put("version", 2).put("garments", list)
-        if (pendingDeletes.isNotEmpty()) root.put("pendingDeletes", JSONArray(pendingDeletes))
-        if (synced.isNotEmpty()) root.put("synced", JSONObject(synced))
+        if (saved.pendingDeletes.isNotEmpty()) root.put("pendingDeletes", JSONArray(saved.pendingDeletes))
+        if (saved.synced.isNotEmpty()) root.put("synced", JSONObject(saved.synced))
+        if (saved.syncedDetails.isNotEmpty()) root.put("syncedDetails", JSONObject(saved.syncedDetails.mapValues { encodeDetails(it.value) }))
+        if (saved.toList.isNotEmpty()) root.put("toList", JSONArray(saved.toList))
         return root.toString()
     }
 
-    data class Saved(val garments: List<Garment>, val pendingDeletes: List<String>, val synced: Map<String, String> = emptyMap())
+    data class Saved(
+        val garments: List<Garment> = emptyList(),
+        val pendingDeletes: List<String> = emptyList(),
+        val synced: Map<String, String> = emptyMap(),
+        val syncedDetails: Map<String, Map<Detail, String>> = emptyMap(),
+        val toList: List<String> = emptyList(),
+    )
+
+    private fun encodeDetails(details: Map<Detail, String>) = JSONObject(details.mapKeys { it.key.name })
+
+    private fun decodeDetails(json: JSONObject?): Map<Detail, String> =
+        Detail.entries.filter { json?.has(it.name) == true }.associateWith { json?.optString(it.name).orEmpty() }
+
+    private fun strings(list: JSONArray?): List<String> =
+        (0 until (list?.length() ?: 0)).mapNotNull { list?.optString(it)?.takeIf(String::isNotBlank) }
 
     fun decode(text: String): Saved = try {
         val root = JSONObject(text)
@@ -125,27 +148,29 @@ object WardrobeJson {
         val garments = (0 until list.length()).mapNotNull { i ->
             val g = list.optJSONObject(i) ?: return@mapNotNull null
             val id = g.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val photo = g.optString("photo").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val (kind, name) = kindAndName(g)
             Garment(
                 id = id,
-                photo = photo,
+                photo = g.optString("photo"),
                 kind = kind,
                 name = name,
                 driveId = text(g, "driveId"),
                 driveName = text(g, "driveName"),
                 addedAt = g.optLong("addedAt"),
+                details = decodeDetails(g.optJSONObject("details")),
             )
         }
-        val deletes = root.optJSONArray("pendingDeletes")
         val synced = root.optJSONObject("synced")
+        val syncedDetails = root.optJSONObject("syncedDetails")
         Saved(
-            garments,
-            (0 until (deletes?.length() ?: 0)).mapNotNull { deletes?.optString(it)?.takeIf(String::isNotBlank) },
-            synced?.keys()?.asSequence()?.associateWith { synced.optString(it) }.orEmpty(),
+            garments = garments,
+            pendingDeletes = strings(root.optJSONArray("pendingDeletes")),
+            synced = synced?.keys()?.asSequence()?.associateWith { synced.optString(it) }.orEmpty(),
+            syncedDetails = syncedDetails?.keys()?.asSequence()?.associateWith { decodeDetails(syncedDetails.optJSONObject(it)) }.orEmpty(),
+            toList = strings(root.optJSONArray("toList")),
         )
     } catch (e: JSONException) {
-        Saved(emptyList(), emptyList())
+        Saved()
     }
 
     private fun kindAndName(g: JSONObject): Pair<GarmentKind?, String> {

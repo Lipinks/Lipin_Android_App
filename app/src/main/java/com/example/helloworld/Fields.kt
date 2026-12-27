@@ -333,6 +333,38 @@ fun ChoiceTile(
     }
 }
 
+/** A date that opens a calendar, with × to clear it. [text] is the date as shown, or "". */
+@Composable
+fun DateTile(label: String, text: String, onClick: () -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
+    val filled = text.isNotBlank()
+    FieldTile(
+        filled = filled,
+        onClick = onClick,
+        clickLabel = if (filled) "$label, $text. Tap to change" else "$label, empty. Tap to choose",
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = FIELD_HEIGHT).padding(start = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                FieldLabel(label)
+                Text(
+                    text = text.ifBlank { "Choose" },
+                    style = if (filled) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (filled) {
+                IconButton(onClick = onClear) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear $label", modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
 /** The choices for one field, in a sheet your thumb can reach. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -24,6 +24,7 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -79,7 +80,8 @@ abstract class ScreensTest(private val theme: String) {
 
     @Before
     fun fillWithSampleData() {
-        val models = ViewModelProvider(compose.activity)
+        // Android's shared factory keeps the first test's application, and with it that test's clothes.
+        val models = ViewModelProvider(compose.activity, ViewModelProvider.AndroidViewModelFactory(compose.activity.application))
         routine = models[RoutineViewModel::class.java].apply {
             set("started", true)
             put("auth", AuthState.SignedIn)
@@ -245,6 +247,36 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         shoot("12-clothes")
         scroll()
         shoot("12-clothes-2")
+    }
+
+    @Test
+    fun clothesForm() {
+        open()
+        wardrobe.startAdding()
+        shoot("15-clothes-new")
+        repeat(2) { scroll(); shoot("15-clothes-new-${it + 2}") }
+        wardrobe.closeDraft()
+        compose.waitForIdle()
+        wardrobe.startEditing(wardrobe.garments.orEmpty().first())
+        shoot("16-clothes-edit")
+        repeat(2) { scroll(); shoot("16-clothes-edit-${it + 2}") }
+    }
+
+    @Test
+    fun chooseQueue() {
+        open()
+        compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Manage"))
+        compose.onNode(hasText("Manage") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        val first = wardrobe.garments.orEmpty().first()
+        tap("Choose")
+        compose.waitForIdle()
+        shoot("17-queue")
+        compose.onNodeWithContentDescription(first.name).performClick()
+        compose.waitUntil(5_000) { !wardrobe.garments.orEmpty().first().inQueue }
+        assertEquals(false, wardrobe.queue(GarmentKind.SHIRT).any { it.garment.id == first.id })
+        compose.onNodeWithContentDescription("Done").performClick()
+        shoot("17-queue-done")
     }
 
     @Test

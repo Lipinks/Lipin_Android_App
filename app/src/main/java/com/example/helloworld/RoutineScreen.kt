@@ -228,7 +228,7 @@ fun DiscardDialog(text: String, onKeep: () -> Unit, onDiscard: () -> Unit) {
     )
 }
 
-/** A month calendar limited to 2026. */
+/** A month calendar limited to [days], normally 2026. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarDialog(
@@ -236,14 +236,14 @@ fun CalendarDialog(
     onDismiss: () -> Unit,
     onPick: (LocalDate) -> Unit,
     confirmLabel: String = "Open",
+    days: ClosedRange<LocalDate> = SheetConfig.FIRST_DAY..SheetConfig.LAST_DAY,
 ) {
     val state = rememberDatePickerState(
         initialSelectedDateMillis = current.toUtcMillis(),
-        yearRange = SheetConfig.FIRST_DAY.year..SheetConfig.LAST_DAY.year,
+        yearRange = days.start.year..days.endInclusive.year,
         selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = SheetConfig.isInRange(utcTimeMillis.toUtcDate())
-            override fun isSelectableYear(year: Int) =
-                year in SheetConfig.FIRST_DAY.year..SheetConfig.LAST_DAY.year
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis.toUtcDate() in days
+            override fun isSelectableYear(year: Int) = year in days.start.year..days.endInclusive.year
         },
     )
     DatePickerDialog(
@@ -255,7 +255,7 @@ fun CalendarDialog(
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { onPick(SheetConfig.logicalToday()) }) { Text("Today") }
+                TextButton(onClick = { onPick(SheetConfig.logicalDate().coerceIn(days)) }) { Text("Today") }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
@@ -515,7 +515,7 @@ fun RoutineForm(
                 // Columns AB ("M") and AC ("SE").
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Toggle(RoutineField.HAPPY, "😃", Modifier.weight(1f))
-                    Toggle(RoutineField.SE, "❄️", Modifier.weight(1f))
+                    if (SheetConfig.SHOW_SE_DAY) Toggle(RoutineField.SE, "❄️", Modifier.weight(1f))
                 }
                 RemarksField(
                     text = entry.text(RoutineField.REMARKS),

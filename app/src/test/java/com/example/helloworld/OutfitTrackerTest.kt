@@ -15,8 +15,10 @@ class OutfitTrackerTest {
     private val headers = OutfitTracker.HEADERS + listOf("Brand", "Color", "Size", "Purchase Date", "Condition")
     private val width = headers.size
 
-    private val shirt = Garment("s1", "s1.webp", GarmentKind.SHIRT, "Green Desigh - HS", "d1", "Shirt - Green Desigh - HS.webp", 1795936385416)
-    private val pant = Garment("p1", "p1.webp", GarmentKind.PANT, "Black - Gman", "d2", "Pant - Black - Gman.webp", 1795938219679)
+    private val shirt = Garment("s1", "s1.webp", GarmentKind.SHIRT, "Green Desigh - HS", "d1", "Shirt - Green Desigh - HS.webp", 1795936385416,
+        mapOf(Detail.BRAND to "Radian", Detail.COLOR to "Green", Detail.SIZE to "40", Detail.PURCHASED to "2025-11-27"))
+    private val pant = Garment("p1", "p1.webp", GarmentKind.PANT, "Black - Gman", "d2", "Pant - Black - Gman.webp", 1795938219679,
+        mapOf(Detail.COLOR to "Black", Detail.PURCHASED to "2024-10-20", Detail.CONDITION to "Fading"))
     private val shirtDetails = listOf<Any>("Radian", "Green", 40, 45988, "")
     private val pantDetails = listOf<Any>("", "Black", "", 45585, "Fading")
 
@@ -62,10 +64,11 @@ class OutfitTrackerTest {
         val parsed = parse(rows)
         assertEquals(2, parsed.size)
         assertEquals(GarmentKind.T_SHIRT, parsed[0].garment.kind)
-        assertEquals("x1.webp", parsed[0].garment.photo)
+        assertEquals("", parsed[0].garment.photo) // nothing on Drive to fetch
         assertNull(parsed[0].garment.driveId)
         assertFalse(parsed[1].hasId)
         assertEquals("Ceyal", parsed[1].extras.first())
+        assertEquals("Ceyal", parsed[1].garment.details[Detail.BRAND])
         assertNull(OutfitTracker.kindOf("Socks"))
         assertEquals("K", OutfitTracker.columnLetter(10))
         assertEquals("AA", OutfitTracker.columnLetter(26))
@@ -139,5 +142,77 @@ class OutfitTrackerTest {
         assertTrue(OutfitSync.rowsDiffer(listOf(rows[0].copy(garment = shirt.copy(name = "Green Design - HS")), rows[1]), fromSheet))
         assertTrue(OutfitSync.rowsDiffer(rows.reversed(), fromSheet))
         assertTrue(OutfitSync.rowsDiffer(listOf(rows[0], rows[1].copy(extras = listOf("Gman"))), fromSheet))
+    }
+
+    private val columns = OutfitTracker.detailColumns(JSONArray(headers))
+
+    private fun synced(vararg garments: Garment) = garments.associate { it.id to OutfitSync.key(it) }
+    private fun syncedDetails(vararg garments: Garment) = garments.associate { it.id to it.details }
+
+    @Test
+    fun theFirstSyncBringsInWhatTheSheetAlreadySays() {
+        // The phone's list from before the app knew about details.
+        val before = shirt.copy(details = emptyMap())
+        val rows = listOf(TrackerRow(shirt, shirtDetails))
+        val merged = OutfitSync.merge(listOf(before), rows, synced(shirt), emptyList(), emptyMap(), columns.keys)
+        assertEquals(listOf(shirt), merged.garments)
+        // And nothing in the sheet changes.
+        assertFalse(OutfitSync.rowsDiffer(OutfitSync.rowsToWrite(merged.garments, rows, merged.keep, columns), rows))
+    }
+
+    @Test
+    fun detailsChangedOnBothSidesAreBothKept() {
+        val here = pant.copy(details = pant.details + (Detail.CONDITION to "Too short") + (Detail.SIZE to "34") - Detail.COLOR)
+        val inSheet = TrackerRow(pant.copy(details = pant.details + (Detail.BRAND to "Gman")), listOf("Gman") + pantDetails.drop(1))
+        val merged = OutfitSync.merge(listOf(here), listOf(inSheet), synced(pant), emptyList(), syncedDetails(pant), columns.keys)
+        val expected = mapOf(Detail.BRAND to "Gman", Detail.SIZE to "34", Detail.PURCHASED to "2024-10-20", Detail.CONDITION to "Too short")
+        assertEquals(expected, merged.garments[0].details)
+        // The colour was cleared, the size is a number, and the date cell is the one that was there.
+        val row = OutfitSync.rowsToWrite(merged.garments, listOf(inSheet), merged.keep, columns).single()
+        assertEquals(listOf<Any>("Gman", "", 34L, 45585, "Too short"), row.extras)
+    }
+
+    @Test
+    fun newClothesGetTheirOwnRowAtTheEnd() {
+        val rows = listOf(TrackerRow(shirt, shirtDetails), TrackerRow(pant, pantDetails))
+        val new = Garment("n1", "", GarmentKind.SHIRT, "Blue checked - Lucido", addedAt = 9, details = mapOf(Detail.BRAND to "Lucido", Detail.PURCHASED to "2026-12-27"))
+        val merged = OutfitSync.merge(listOf(shirt, pant, new), rows, synced(shirt, pant), emptyList(), syncedDetails(shirt, pant), columns.keys)
+        val written = OutfitSync.rowsToWrite(merged.garments, rows, merged.keep, columns)
+        assertEquals(rows, written.dropLast(1))
+        assertEquals(listOf<Any>("Lucido", "", "", 46383L, ""), written.last().extras)
+        assertTrue(OutfitSync.rowsDiffer(written, rows))
+        // It comes back the same, still without a photo.
+        assertEquals(new.copy(addedAt = 0), parse(sheet(written.last())).single().garment.copy(addedAt = 0))
+    }
+
+    @Test
+    fun addingClothesYouTypedInTheSheetKeepsWhatYouTyped() {
+        val typed = TrackerRow(Garment("", "", GarmentKind.SHORTS, "Grey - Checked", details = mapOf(Detail.BRAND to "Ceyal", Detail.COLOR to "Grey")), listOf("Ceyal", "Grey", "", "", ""))
+        val new = Garment("n1", "", GarmentKind.SHORTS, "Grey - checked", details = mapOf(Detail.COLOR to "Dark Grey"))
+        val merged = OutfitSync.merge(listOf(new), listOf(typed), emptyMap(), emptyList(), emptyMap(), columns.keys)
+        assertEquals(mapOf(Detail.BRAND to "Ceyal", Detail.COLOR to "Dark Grey"), merged.garments.single().details)
+        val written = OutfitSync.rowsToWrite(merged.garments, listOf(typed), merged.keep, columns)
+        assertEquals(listOf<Any>("Ceyal", "Dark Grey", "", "", ""), written.single().extras)
+    }
+
+    @Test
+    fun yourOwnColumnsAndAMissingOneAreLeftAlone() {
+        // "Shop" is a column the app doesn't know, and there's no Condition or In queue column.
+        val header = JSONArray(OutfitTracker.HEADERS + listOf("Shop", "color"))
+        val own = OutfitTracker.detailColumns(header)
+        assertEquals(mapOf(Detail.COLOR to 1), own)
+        val row = TrackerRow(shirt.copy(details = mapOf(Detail.COLOR to "Green")), listOf("Chennai Silks", "Green"))
+        val here = shirt.copy(details = mapOf(Detail.COLOR to "Dark Green", Detail.IN_QUEUE to Detail.NO))
+        val merged = OutfitSync.merge(listOf(here), listOf(row), synced(shirt), emptyList(), mapOf(shirt.id to row.garment.details), own.keys)
+        assertFalse(merged.garments.single().inQueue)
+        assertEquals(listOf<Any>("Chennai Silks", "Dark Green"), OutfitSync.rowsToWrite(merged.garments, listOf(row), merged.keep, own).single().extras)
+    }
+
+    @Test
+    fun clothesWithoutAPhotoReachAnotherPhone() {
+        val noPhoto = Garment("n1", "", GarmentKind.SHORTS, "Red - Garcon")
+        val merged = OutfitSync.merge(emptyList(), listOf(TrackerRow(noPhoto), TrackerRow(shirt, shirtDetails)), emptyMap(), emptyList())
+        assertEquals(listOf(noPhoto), merged.garments)
+        assertEquals(listOf(shirt), merged.toDownload)
     }
 }
