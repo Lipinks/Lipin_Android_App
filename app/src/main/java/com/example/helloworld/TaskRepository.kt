@@ -101,6 +101,17 @@ class TaskRepository(private val api: SheetsApi) {
         return update.plan
     }
 
+    /**
+     * Moves every day whose remarks say "No work" to that task, all in one request. Returns how many
+     * days moved.
+     */
+    suspend fun moveNoWork(): Int {
+        val data = load() // fresh, for the same reason as in save
+        val requests = buildNoWorkRequests(data)
+        if (requests.length() > 0) api.batchUpdate(JSONObject().put("requests", requests))
+        return data.misplacedNoWork.size
+    }
+
     private fun checkHeaders(header: JSONArray?) {
         for ((column, expected) in HEADERS) {
             val actual = header?.opt(column - 'A')?.toString()?.trim().orEmpty()
@@ -136,9 +147,9 @@ class TaskRepository(private val api: SheetsApi) {
     }
 }
 
-private const val COL_E = 4
-private const val COL_F = 5
-private const val COL_G = 6
+internal const val COL_E = 4
+internal const val COL_F = 5
+internal const val COL_G = 6
 
 /** The requests for one save, and what was done with the task (null when only the remarks changed). */
 class SaveRequests(val requests: JSONArray, val plan: TaskPlan?)
@@ -209,7 +220,7 @@ private const val FILL_FIELDS =
     "userEnteredValue,userEnteredFormat.backgroundColor,userEnteredFormat.backgroundColorStyle"
 
 /** Adds a background colour to [cell]; with no colour, the fields mask clears any old fill. */
-private fun withFill(cell: JSONObject, color: Color?): JSONObject {
+internal fun withFill(cell: JSONObject, color: Color?): JSONObject {
     if (color != null) {
         cell.put(
             "userEnteredFormat",
@@ -229,31 +240,35 @@ private fun taskCell(sheetId: Int, row: Int, name: String, format: JSONObject?):
 }
 
 private fun updateCell(sheetId: Int, row: Int, column: Int, cell: JSONObject, fields: String): JSONObject =
+    updateColumn(sheetId, row, column, listOf(cell), fields)
+
+/** Writes [cells] below each other, from [row] down. */
+internal fun updateColumn(sheetId: Int, row: Int, column: Int, cells: List<JSONObject>, fields: String): JSONObject =
     JSONObject().put(
         "updateCells",
         JSONObject()
-            .put("range", grid(sheetId, row, row, column))
-            .put("rows", JSONArray().put(JSONObject().put("values", JSONArray().put(cell))))
+            .put("range", grid(sheetId, row, row + cells.size - 1, column))
+            .put("rows", JSONArray(cells.map { JSONObject().put("values", JSONArray().put(it)) }))
             .put("fields", fields),
     )
 
-private fun merge(sheetId: Int, start: Int, end: Int): JSONObject = JSONObject().put(
+internal fun merge(sheetId: Int, start: Int, end: Int): JSONObject = JSONObject().put(
     "mergeCells",
     JSONObject().put("range", grid(sheetId, start, end, COL_E)).put("mergeType", "MERGE_ALL"),
 )
 
-private fun unmerge(sheetId: Int, start: Int, end: Int): JSONObject =
+internal fun unmerge(sheetId: Int, start: Int, end: Int): JSONObject =
     JSONObject().put("unmergeCells", JSONObject().put("range", grid(sheetId, start, end, COL_E)))
 
 /** Rows [startRow]..[endRow] (1-based, inclusive) of one column. */
-private fun grid(sheetId: Int, startRow: Int, endRow: Int, column: Int): JSONObject = JSONObject()
+internal fun grid(sheetId: Int, startRow: Int, endRow: Int, column: Int): JSONObject = JSONObject()
     .put("sheetId", sheetId)
     .put("startRowIndex", startRow - 1)
     .put("endRowIndex", endRow)
     .put("startColumnIndex", column)
     .put("endColumnIndex", column + 1)
 
-private fun colorJson(color: Color): JSONObject = JSONObject()
+internal fun colorJson(color: Color): JSONObject = JSONObject()
     .put("red", color.red.toDouble())
     .put("green", color.green.toDouble())
     .put("blue", color.blue.toDouble())

@@ -31,6 +31,8 @@ data class TaskDraft(
     val creatingNew: Boolean,
     val newName: String,
     val newColor: Color,
+    /** The "No work" box: the day goes to that task, whatever is [selected]. */
+    val noWork: Boolean = false,
 )
 
 /** What the Tasks tab shows. */
@@ -47,6 +49,10 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var saving by mutableStateOf(false)
         private set
+    /** While the "No work" days are being moved in the sheet. */
+    var moving by mutableStateOf(false)
+        private set
+    private var leftUntil by mutableStateOf(AppSettings.noWorkLeftUntil(application))
     var refreshing by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -72,6 +78,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     val choice: TaskChoice?
         get() {
             val d = draft ?: return null
+            if (d.noWork) return data?.noWorkChoice()
             if (!d.creatingNew) return d.selected?.let { TaskChoice.Existing(it) }
             val name = d.newName.trim().takeIf { it.isNotEmpty() } ?: return null
             // Typing an existing task's name picks that task instead of making a duplicate.
@@ -106,7 +113,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         get() {
             val d = draft ?: return false
             val row = data?.row(date) ?: return false
-            if (d.remarks.isBlank() || saving) return false
+            if (d.remarks.isBlank() || saving || moving) return false
             return when (status) {
                 DayStatus.New -> choice != null
                 DayStatus.Latest -> choice != null && (d.remarks != row.remarks || plan != null)
@@ -142,9 +149,32 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     fun showPreviousDay() = showDate(date.minusDays(1))
     fun showNextDay() = showDate(date.plusDays(1))
 
-    fun updateRemarks(text: String) { draft = draft?.copy(remarks = text) }
-    fun selectTask(name: String) { draft = draft?.copy(selected = name, creatingNew = false) }
-    fun startNewTask() { draft = draft?.copy(creatingNew = true, selected = null) }
+    /** Whether this day's task can still be changed. */
+    val canChangeTask: Boolean get() = status == DayStatus.New || status == DayStatus.Latest
+
+    /** Typing "No work" ticks the box, and taking those words out unticks it. */
+    fun updateRemarks(text: String) {
+        val d = draft ?: return
+        val says = NoWork.isMentionedIn(text)
+        val changed = canChangeTask && says != NoWork.isMentionedIn(d.remarks)
+        draft = d.copy(remarks = text, noWork = if (changed) says else d.noWork)
+    }
+
+    /** The "No work" box. Ticking it fills in empty remarks too, so one tap is enough to save. */
+    fun setNoWork(noWork: Boolean) {
+        val d = draft ?: return
+        if (!canChangeTask) return
+        val remarks = when {
+            noWork && d.remarks.isBlank() -> NoWork.TASK
+            !noWork && NoWork.isTask(d.remarks) -> ""
+            else -> d.remarks
+        }
+        draft = d.copy(noWork = noWork, remarks = remarks)
+    }
+
+    /** The task list is frozen while the "No work" box is ticked. */
+    fun selectTask(name: String) { draft = draft?.let { if (it.noWork) it else it.copy(selected = name, creatingNew = false) } }
+    fun startNewTask() { draft = draft?.let { if (it.noWork) it else it.copy(creatingNew = true, selected = null) } }
     fun updateNewName(text: String) { draft = draft?.copy(newName = text) }
     fun pickColor(color: Color) { draft = draft?.copy(newColor = color) }
 
@@ -181,19 +211,57 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Fills the form from the sheet: the day's remarks and task, or for a new day the day before's task. */
+    /** Days that say "No work" but are under another task, unless you chose to leave them. */
+    val misplacedNoWork: List<TaskRow>
+        get() = data?.misplacedNoWork.orEmpty().filter { it.date.toEpochDay() > leftUntil }
+
+    /** Moves those days to the task "No work" in the sheet, and puts the day counts right. */
+    fun moveNoWork() {
+        if (moving || saving) return
+        moving = true
+        viewModelScope.launch {
+            try {
+                val repo = repository()
+                val moved = repo.moveNoWork()
+                messageChannel.send(if (moved == 1) "1 day moved to No work ✓" else "$moved days moved to No work ✓")
+                val edited = isDirty
+                val fresh = repo.load()
+                state = TaskState.Ready(fresh)
+                if (!edited) resetDraft(fresh)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                messageChannel.send("Not moved. ${describe(e)}")
+            } finally {
+                moving = false
+            }
+        }
+    }
+
+    fun leaveNoWork() {
+        val last = misplacedNoWork.lastOrNull()?.date?.toEpochDay() ?: return
+        AppSettings.setNoWorkLeftUntil(getApplication(), last)
+        leftUntil = last
+    }
+
+    /**
+     * Fills the form from the sheet: the day's remarks and task, or for a new day the task you last
+     * worked on.
+     */
     private fun resetDraft(data: TaskData) {
         val row = data.row(date)
         val own = row?.let { data.blockAt(it.row) }
-        val suggested = own?.task ?: row?.let { data.blockAt(it.row - 1)?.task }
+        // "No work" has its own box, so the list keeps the last real task ready.
+        val lastTask = row?.let { r -> data.blocks.filter { it.start <= r.row && !NoWork.isTask(it.task) }.maxByOrNull { it.end }?.task }
         val usedColors = data.tasks.mapNotNull { it.color }.toSet()
         draft = TaskDraft(
             date = date,
             remarks = row?.remarks.orEmpty(),
-            selected = suggested,
+            selected = own?.task?.takeUnless(NoWork::isTask) ?: lastTask,
             creatingNew = false,
             newName = "",
             newColor = TASK_COLORS.firstOrNull { it !in usedColors } ?: TASK_COLORS.first(),
+            noWork = if (own != null) NoWork.isTask(own.task) else NoWork.isMentionedIn(row?.remarks.orEmpty()),
         )
     }
 

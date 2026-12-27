@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
@@ -236,6 +238,83 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         shoot("09-tasks-2")
         tasks.startNewTask()
         shoot("09-tasks-new")
+    }
+
+    @Test
+    fun noWork() {
+        open()
+        tap("Tasks")
+        compose.waitForIdle()
+        val task = tasks.draft!!.selected
+        assertEquals(false, tasks.canSave)
+
+        // One tap is enough to save, and the task list is frozen.
+        compose.onNodeWithText("No work").performClick()
+        compose.waitForIdle()
+        assertEquals("No work", tasks.draft!!.remarks)
+        assertEquals("No work", tasks.choice!!.name)
+        assertEquals(true, tasks.canSave)
+        shoot("09-tasks-no-work")
+        val chip = compose.onNode(hasText(task!!) and hasClickAction())
+        chip.assertIsNotEnabled()
+        tasks.selectTask("Onboarding")
+        tasks.startNewTask()
+        assertEquals("No work", tasks.choice!!.name)
+
+        // Unticked, everything is back as it was.
+        compose.onNode(hasText("Tick", substring = true) or hasText("This day goes", substring = true)).performClick()
+        compose.waitForIdle()
+        assertEquals("", tasks.draft!!.remarks)
+        assertEquals(task, tasks.choice!!.name)
+        chip.assertIsEnabled()
+
+        // Typing it ticks the box too, and the rest of your text stays.
+        tasks.updateRemarks("Sick leave - no work")
+        assertEquals("No work", tasks.choice!!.name)
+        tasks.setNoWork(false)
+        assertEquals("Sick leave - no work", tasks.draft!!.remarks)
+        assertEquals(task, tasks.choice!!.name)
+        tasks.updateRemarks("Sick leave")
+        tasks.setNoWork(true)
+        assertEquals("Sick leave", tasks.draft!!.remarks)
+        assertEquals("No work", tasks.choice!!.name)
+
+        // An older day shows its box, but its task can't change.
+        tasks.showDate(SampleData.today.minusDays(5))
+        tasks.setNoWork(true)
+        assertEquals(false, tasks.draft!!.noWork)
+    }
+
+    @Test
+    fun noWorkDaysUnderOtherTasks() {
+        val data = SampleData.tasks
+        val rows = data.rows.map { if (it.count != null && it.row % 6 == 0) it.copy(remarks = "No work") else it }
+        tasks.put("state", TaskState.Ready(TaskData(data.sheetId, rows, data.blocks, data.formats)))
+        tasks.showDate(SampleData.today)
+        open()
+        tap("Tasks")
+        shoot("09-tasks-misplaced")
+        compose.onNodeWithText("Leave").performClick()
+        compose.waitForIdle()
+        assertEquals(emptyList<TaskRow>(), tasks.misplacedNoWork)
+
+        // The day after a "No work" day still starts on the last real task, with the box empty.
+        val last = data.lastFilledRow!!
+        val own = data.blockAt(last)!!
+        val blocks = data.blocks - own + own.copy(end = last - 1) + TaskBlock(last, last, "No work", NoWork.COLOR)
+        tasks.put("state", TaskState.Ready(TaskData(data.sheetId, data.rows, blocks, data.formats)))
+        tasks.showDate(SampleData.today)
+        assertEquals(false, tasks.draft!!.noWork)
+        assertEquals(own.task, tasks.draft!!.selected)
+        tasks.setNoWork(true)
+        assertEquals("No work", (tasks.plan as TaskPlan.Continue).name)
+        // On that day itself the box is ticked, and it can be unticked.
+        tasks.showPreviousDay()
+        assertEquals(true, tasks.draft!!.noWork)
+        assertEquals(null, tasks.plan)
+        tasks.setNoWork(false)
+        assertEquals(own.task, tasks.plan!!.name)
+        shoot("09-tasks-latest")
     }
 
     @Test

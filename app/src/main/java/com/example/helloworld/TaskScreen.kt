@@ -27,11 +27,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -41,9 +44,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -69,7 +75,7 @@ fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
         if (viewModel.isDirty) pendingAction = action else action()
     }
     val loaded = viewModel.state is TaskState.Ready
-    val busy = viewModel.saving || viewModel.state is TaskState.Loading
+    val busy = viewModel.saving || viewModel.moving || viewModel.state is TaskState.Loading
     val saveShowing = view == TaskView.DAY && (viewModel.canSave || viewModel.saving)
 
     PageFrame(
@@ -204,6 +210,13 @@ private fun TaskForm(
     ) {
         if (error != null) item(key = "error") { ErrorBanner(error) }
 
+        val misplaced = viewModel.misplacedNoWork
+        if (misplaced.isNotEmpty()) {
+            item(key = "misplaced") { MisplacedCard(misplaced, viewModel.moving, viewModel::moveNoWork, viewModel::leaveNoWork) }
+        }
+
+        item(key = "no work") { NoWorkBox(draft.noWork, enabled = viewModel.canChangeTask, onChange = viewModel::setNoWork) }
+
         item(key = "remarks") {
             Section("📝", "What did you do?") {
                 AppTextField(
@@ -226,22 +239,24 @@ private fun TaskForm(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        data.tasks.forEach { block ->
+                        data.tasks.filterNot { NoWork.isTask(it.task) }.forEach { block ->
                             TaskChip(
                                 name = block.task,
                                 color = block.color,
-                                selected = !draft.creatingNew && draft.selected == block.task,
+                                selected = !draft.noWork && !draft.creatingNew && draft.selected == block.task,
+                                enabled = !draft.noWork,
                                 onClick = { viewModel.selectTask(block.task) },
                             )
                         }
                         TaskChip(
                             name = "New task",
                             color = null,
-                            selected = draft.creatingNew,
+                            selected = !draft.noWork && draft.creatingNew,
+                            enabled = !draft.noWork,
                             onClick = viewModel::startNewTask,
                         )
                     }
-                    AnimatedVisibility(draft.creatingNew) { NewTaskFields(draft, viewModel) }
+                    AnimatedVisibility(draft.creatingNew && !draft.noWork) { NewTaskFields(draft, viewModel) }
                     PlanPreview(status, own, row, plan, data)
                 }
             }
@@ -292,7 +307,9 @@ private fun PlanPreview(status: DayStatus, own: TaskBlock?, row: TaskRow, plan: 
             "↪ Continues ${plan.name} from the day before · day ${plan.count}. The Task cell will be merged with the block that started $from."
         }
         plan is TaskPlan.Resume -> "🔁 Back to ${plan.name} after a break · day ${plan.count}. A new block in its colour."
+        plan is TaskPlan.Start && NoWork.isTask(plan.name) -> "✨ New task ${plan.name} · day 1, in light grey."
         plan is TaskPlan.Start -> "✨ New task ${plan.name} · day 1, in the colour you picked."
+        status == DayStatus.Latest && own != null && NoWork.isTask(own.task) -> "${own.task} · day ${row.count ?: "?"}. Untick No work to pick a task."
         status == DayStatus.Latest && own != null -> "${own.task} · day ${row.count ?: "?"}. Pick another task to change it."
         else -> "Pick the task this day belongs to."
     }
@@ -306,9 +323,66 @@ private fun PlanPreview(status: DayStatus, own: TaskBlock?, row: TaskRow, plan: 
     }
 }
 
+/** The box at the top: ticked, the day goes to the task "No work" and the task list is frozen. */
+@Composable
+private fun NoWorkBox(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (checked) colors.primaryContainer else colors.surface, label = "no work")
+    val tick = rememberTick()
+    Surface(
+        checked = checked,
+        onCheckedChange = {
+            tick()
+            onChange(it)
+        },
+        enabled = enabled,
+        shape = CARD_SHAPE,
+        color = fill,
+        contentColor = if (checked) colors.onPrimaryContainer else colors.onSurface,
+        border = BorderStroke(1.dp, if (checked) fill else colors.outlineVariant),
+        modifier = Modifier.fillMaxWidth().semantics { role = Role.Checkbox },
+    ) {
+        Row(Modifier.padding(start = 16.dp, top = 10.dp, end = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            EmojiBadge("💤")
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(NoWork.TASK, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = when {
+                        !enabled -> "Can only be changed on your latest day"
+                        checked -> "This day goes to the task \"${NoWork.TASK}\""
+                        else -> "Tick it when there was nothing to do"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Checkbox(checked = checked, onCheckedChange = null, enabled = enabled) }
+        }
+    }
+}
+
+/** Offers to move the days that say "No work" from other tasks to their own, all at once. */
+@Composable
+private fun MisplacedCard(days: List<TaskRow>, moving: Boolean, onMove: () -> Unit, onLeave: () -> Unit) {
+    val one = days.size == 1
+    val from = days.first().date.format(SHORT_DATE)
+    Section("🧹", if (one) "1 day says \"No work\"" else "${days.size} days say \"No work\"") {
+        Text(
+            text = (if (one) "$from is under another task in your sheet. " else "They're under other tasks in your sheet, $from to ${days.last().date.format(SHORT_DATE)}. ") +
+                "Moving ${if (one) "it" else "them"} to the task \"No work\" also corrects the other tasks' day counts.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = onMove, enabled = !moving) { Text(if (moving) "Moving…" else "Move to No work") }
+            TextButton(onClick = onLeave, enabled = !moving) { Text("Leave") }
+        }
+    }
+}
+
 /** A task name on its sheet colour, with a ring when it's chosen. Same width chosen or not. */
 @Composable
-private fun TaskChip(name: String, color: Color?, selected: Boolean, onClick: () -> Unit) {
+private fun TaskChip(name: String, color: Color?, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val edge by animateColorAsState(if (selected) colors.primary else Color.Transparent, label = "task")
     val tick = rememberTick()
@@ -319,6 +393,8 @@ private fun TaskChip(name: String, color: Color?, selected: Boolean, onClick: ()
                 tick()
                 onClick()
             },
+            enabled = enabled,
+            modifier = Modifier.alpha(if (enabled) 1f else 0.4f),
             shape = CHIP_SHAPE,
             color = color ?: colors.surfaceVariant,
             contentColor = if (color != null) CHIP_TEXT else colors.onSurfaceVariant,
