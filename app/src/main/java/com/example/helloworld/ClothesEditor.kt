@@ -133,8 +133,8 @@ fun ClothesEditor(draft: ClothesDraft, wardrobe: WardrobeViewModel, listed: Map<
             Section("🎨", "Look") {
                 DetailField(Detail.BRAND, "Brand", placeholder = "For example: Lucido", keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
                 DetailField(Detail.COLOR, "Color", placeholder = "For example: Sky Blue", keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
-                DetailField(Detail.PATTERN, "Pattern / wordings", placeholder = "Or type your own", showChoices = true)
-                DetailField(Detail.MATERIAL, "Material", placeholder = "Or type your own", showChoices = true)
+                DetailField(Detail.PATTERN, "Pattern / wordings", placeholder = "For example: Checked")
+                DetailField(Detail.MATERIAL, "Material", placeholder = "For example: Cotton")
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Note("Sleeve")
                     val sleeve = draft.detail(Detail.SLEEVE)
@@ -309,7 +309,7 @@ private fun NameCard(draft: ClothesDraft, garments: List<Garment>, listed: Map<G
 }
 
 /**
- * A text box with what you've used before as chips above it, where the keyboard doesn't cover
+ * A text box with [suggestions] as chips above it, where the keyboard doesn't cover
  * them. They're always there with [showChoices], otherwise only while you're in the box.
  */
 @Composable

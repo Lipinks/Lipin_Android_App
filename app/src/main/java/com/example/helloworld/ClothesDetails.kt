@@ -124,15 +124,19 @@ data class ClothesDraft(
     }
 }
 
-/** What you've used before for a detail, to tap instead of typing it again. */
+/** What to offer for a detail, to tap instead of typing: mostly what you've used before. */
 object DetailSuggestions {
     private val usual = mapOf(
         Detail.SLEEVE to listOf("Full", "Half"),
         Detail.CONDITION to listOf("New", "Good", "Fading", "Worn out"),
     )
 
+    /** These describe one piece of clothing, so what your other clothes say isn't offered. */
+    private val ownWords = setOf(Detail.PATTERN, Detail.MATERIAL, Detail.CONDITION)
+
     /** The most used first, [kind]'s own before the other kinds', then the usual ones. */
     fun of(garments: List<Garment>, kind: GarmentKind?, detail: Detail, limit: Int = 12): List<String> {
+        if (detail in ownWords) return usual[detail].orEmpty()
         fun ranked(list: List<Garment>) = list.mapNotNull { it.details[detail]?.trim()?.takeIf(String::isNotEmpty) }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         val (same, others) = garments.partition { it.kind == kind }

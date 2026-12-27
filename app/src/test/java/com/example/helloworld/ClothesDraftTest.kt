@@ -68,9 +68,15 @@ class ClothesDraftTest {
     @Test
     fun suggestionsStartWithTheSameKind() {
         val all = listOf(shirt, pant, pant2, pant2.copy(id = "d"))
-        assertEquals(listOf("Cotton", "Hybrid"), DetailSuggestions.of(all, GarmentKind.PANT, Detail.MATERIAL))
         assertEquals(listOf("Lucido", "Gman"), DetailSuggestions.of(all, GarmentKind.SHIRT, Detail.BRAND))
         assertEquals(listOf("Full", "Half"), DetailSuggestions.of(all, GarmentKind.SHIRT, Detail.SLEEVE))
-        assertEquals("Fading", DetailSuggestions.of(all, GarmentKind.SHIRT, Detail.CONDITION).first())
+    }
+
+    @Test
+    fun patternMaterialAndConditionArentTakenFromOtherClothes() {
+        val worn = shirt.copy(details = mapOf(Detail.PATTERN to "Checked", Detail.MATERIAL to "Cotton", Detail.CONDITION to "A bit large"))
+        assertEquals(emptyList<String>(), DetailSuggestions.of(listOf(worn), GarmentKind.SHIRT, Detail.PATTERN))
+        assertEquals(emptyList<String>(), DetailSuggestions.of(listOf(worn), GarmentKind.SHIRT, Detail.MATERIAL))
+        assertEquals(listOf("New", "Good", "Fading", "Worn out"), DetailSuggestions.of(listOf(worn), GarmentKind.SHIRT, Detail.CONDITION))
     }
 }
