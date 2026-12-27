@@ -76,18 +76,16 @@ fun AnalyticsScreen(viewModel: AnalyticsViewModel) {
                 val stats = remember(state.records, month) {
                     MonthStats(month, state.records, SheetConfig.logicalToday())
                 }
-                AnalyticsContent(stats = stats, error = viewModel.error, onMonthSelected = viewModel::selectMonth)
+                AnalyticsContent(stats = stats, error = viewModel.error)
             }
         }
     }
 }
 
 @Composable
-private fun AnalyticsContent(stats: MonthStats, error: String?, onMonthSelected: (YearMonth) -> Unit) {
+private fun AnalyticsContent(stats: MonthStats, error: String?) {
     val monthName = stats.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
     val lipin = MaterialTheme.lipin
-    // Swiping sideways on a monthly chart or the calendar shows the month before or after.
-    val swipeMonth = Modifier.swipeMonths(stats.month, onMonthSelected)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = SCREEN_SIDE, top = 4.dp, end = SCREEN_SIDE, bottom = 24.dp),
@@ -95,8 +93,8 @@ private fun AnalyticsContent(stats: MonthStats, error: String?, onMonthSelected:
     ) {
         if (error != null) item(key = "error") { ErrorBanner(error) }
         item(key = "averages") { Averages(stats) }
-        item(key = "wake up", contentType = "chart") { ChartCard("⏰", "Wake-up time", stats.wakeUp, stats.month, lipin.wakeUp, swipeMonth) }
-        item(key = "sleep", contentType = "chart") { ChartCard("🌙", "Sleep time", stats.sleep, stats.month, lipin.sleep, swipeMonth) }
+        item(key = "wake up", contentType = "chart") { ChartCard("⏰", "Wake-up time", stats.wakeUp, stats.month, lipin.wakeUp) }
+        item(key = "sleep", contentType = "chart") { ChartCard("🌙", "Sleep time", stats.sleep, stats.month, lipin.sleep) }
         item(key = "sleep hours", contentType = "chart") {
             ChartCard(
                 emoji = "🛌",
@@ -104,15 +102,14 @@ private fun AnalyticsContent(stats: MonthStats, error: String?, onMonthSelected:
                 points = stats.sleepHours,
                 month = stats.month,
                 color = lipin.sleepHours,
-                modifier = swipeMonth,
                 axisLabel = ::formatHoursAxis,
                 valueLabel = ::formatDuration,
             )
         }
-        item(key = "office in", contentType = "chart") { ChartCard("🏢", "Office check-in", stats.officeIn, stats.month, lipin.officeIn, swipeMonth) }
-        item(key = "office out", contentType = "chart") { ChartCard("🏠", "Office check-out", stats.officeOut, stats.month, lipin.officeOut, swipeMonth) }
+        item(key = "office in", contentType = "chart") { ChartCard("🏢", "Office check-in", stats.officeIn, stats.month, lipin.officeIn) }
+        item(key = "office out", contentType = "chart") { ChartCard("🏠", "Office check-out", stats.officeOut, stats.month, lipin.officeOut) }
         item(key = "happy") { HappyCard(stats, monthName) }
-        item(key = "calendar") { HappyCalendar(stats, monthName, SheetConfig.logicalToday(), swipeMonth) }
+        item(key = "calendar") { HappyCalendar(stats, monthName, SheetConfig.logicalToday()) }
         item(key = "se") { SeCard(stats, monthName) }
     }
 }
@@ -144,7 +141,7 @@ private fun Int?.asDuration(): String = when {
 
 /** The selected month as a calendar (Monday first): happy days 😃, SE days ❄️, both side by side. */
 @Composable
-private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate, modifier: Modifier = Modifier) {
+private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate) {
     val month = stats.month
     val happyDates = remember(stats) { stats.days.filter { it.happy }.map { it.date }.toSet() }
     val seDates = remember(stats) { stats.days.filter { it.se }.map { it.date }.toSet() }
@@ -154,7 +151,6 @@ private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate
     Section(
         emoji = "📅",
         title = "Happy days in $monthName",
-        modifier = modifier,
         trailing = { Text("😃 ${happyDates.size}   ❄️ ${seDates.size}", style = MaterialTheme.typography.labelLarge) },
     ) {
         Column {
@@ -320,7 +316,6 @@ private fun ChartCard(
     points: List<ChartPoint>,
     month: YearMonth,
     color: Color,
-    modifier: Modifier = Modifier,
     axisLabel: (Int) -> String = ::formatAxisClock,
     valueLabel: (Int) -> String = ::formatClock,
 ) {
@@ -329,7 +324,6 @@ private fun ChartCard(
     Section(
         emoji = emoji,
         title = title,
-        modifier = modifier,
         trailing = {
             val shown = tapped
             if (average != null) {

@@ -620,7 +620,7 @@ fun <T> Segmented(
 
 /**
  * The year's months in one row, under a page's name. [allLabel] adds the whole year in front
- * (null as the month). The chosen month is kept in view when it changes by swiping.
+ * (null as the month). The chosen month is kept in view.
  */
 @Composable
 fun MonthStrip(

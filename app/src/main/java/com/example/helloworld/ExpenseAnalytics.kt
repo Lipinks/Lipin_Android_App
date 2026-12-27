@@ -137,7 +137,6 @@ fun ExpenseAnalytics(
     includeFamily: Boolean,
     wholeYear: Boolean,
     error: String?,
-    onMonthSelected: (YearMonth) -> Unit,
     onIncludeFamilyChange: (Boolean) -> Unit,
     onWholeYearChange: (Boolean) -> Unit,
 ) {
@@ -150,10 +149,6 @@ fun ExpenseAnalytics(
     // expenses. They stay open across months.
     var openCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var openMode by rememberSaveable { mutableStateOf<String?>(null) }
-    // Swiping sideways on a monthly card shows the month before or after. The breakdowns only
-    // follow the month when they're showing one month.
-    val swipeMonth = Modifier.swipeMonths(month, onMonthSelected)
-    val swipeBreakdown = Modifier.swipeMonths(month, onMonthSelected, enabled = !wholeYear)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -163,7 +158,7 @@ fun ExpenseAnalytics(
         if (error != null) item(key = "error") { ErrorBanner(error) }
 
         item(key = "glance") {
-            Section("🗓️", "$monthName at a glance", swipeMonth) {
+            Section("🗓️", "$monthName at a glance") {
                 val saved = stats.monthIncome - stats.monthExpense
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Stat(formatMoney(stats.monthIncome), "Income", Modifier.weight(1f), valueColor = lipin.income)
@@ -184,7 +179,7 @@ fun ExpenseAnalytics(
         }
 
         item(key = "months") {
-            Section("📈", "Month by month", swipeMonth) {
+            Section("📈", "Month by month") {
                 Segmented(
                     options = listOf(MonthlySeries.EXPENSE to "Expense", MonthlySeries.INCOME to "Income"),
                     selected = series,
@@ -214,7 +209,7 @@ fun ExpenseAnalytics(
         }
 
         item(key = "categories") {
-            Section("🍩", "Where it went · $scopeName", swipeBreakdown) {
+            Section("🍩", "Where it went · $scopeName") {
                 if (stats.byCategory.isEmpty()) {
                     Note("No expenses for $scopeName.")
                 } else {
@@ -270,7 +265,7 @@ fun ExpenseAnalytics(
         }
 
         item(key = "modes") {
-            Section("💳", "How you paid · $scopeName", swipeBreakdown) {
+            Section("💳", "How you paid · $scopeName") {
                 if (stats.byMode.isEmpty()) {
                     Note("No expenses for $scopeName.")
                 } else {

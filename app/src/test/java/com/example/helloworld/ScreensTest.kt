@@ -15,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
 import com.example.helloworld.SampleData.holdLoading
@@ -175,6 +178,20 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         tap("Analytics")
         shoot("05-analytics")
         repeat(4) { scroll(); shoot("05-analytics-${it + 2}") }
+    }
+
+    @Test
+    fun swipingAChartTurnsThePageAndKeepsTheMonth() {
+        open()
+        tap("Analytics")
+        val analytics = ViewModelProvider(compose.activity)[AnalyticsViewModel::class.java]
+        val month = java.time.YearMonth.of(2026, 6)
+        analytics.selectMonth(month)
+        compose.waitForIdle()
+        compose.onNodeWithText("Wake-up time").performTouchInput { swipeRight(startX = 0f, endX = width * 3f, durationMillis = 200) }
+        compose.waitForIdle()
+        assertEquals(month, analytics.month)
+        compose.onNodeWithText("Morning").assertIsDisplayed()
     }
 }
 

@@ -7,7 +7,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import java.time.YearMonth
 
 /** How far a finger has to travel sideways to count as a swipe. */
 private val SWIPE_DISTANCE = 48.dp
@@ -40,12 +39,3 @@ fun Modifier.swipeSideways(enabled: Boolean = true, onPrevious: () -> Unit, onNe
         }
     }
 }
-
-/** Swipe to the month before or after [month], within 2026. */
-@Composable
-fun Modifier.swipeMonths(month: YearMonth, onMonthSelected: (YearMonth) -> Unit, enabled: Boolean = true): Modifier =
-    swipeSideways(
-        enabled = enabled,
-        onPrevious = { month.minusMonths(1).takeIf { it.year == SheetConfig.FIRST_DAY.year }?.let(onMonthSelected) },
-        onNext = { month.plusMonths(1).takeIf { it.year == SheetConfig.FIRST_DAY.year }?.let(onMonthSelected) },
-    )

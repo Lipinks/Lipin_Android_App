@@ -133,7 +133,6 @@ fun ExpensesScreen(viewModel: ExpenseViewModel, view: ExpenseView) {
                     includeFamily = viewModel.includeFamily,
                     wholeYear = viewModel.wholeYear,
                     error = viewModel.error,
-                    onMonthSelected = viewModel::selectMonth,
                     onIncludeFamilyChange = viewModel::changeIncludeFamily,
                     onWholeYearChange = viewModel::changeWholeYear,
                 )

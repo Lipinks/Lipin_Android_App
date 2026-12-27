@@ -23,7 +23,7 @@ class WardrobeSyncTest {
 
     /** The Outfit Tracker tab as rows of cells, and the Shirt column's dropdown in DR 2026. */
     private class FakeSheet {
-        val headings = OutfitTracker.HEADERS + listOf("Brand", "Color", "Pattern/Wordings", "Material", "Sleeve", "Size", "Size (Letter)", "Purchase Date", "Condition")
+        var headings = OutfitTracker.HEADERS + listOf("Brand", "Color", "Pattern/Wordings", "Material", "Sleeve", "Size", "Size (Letter)", "Purchase Date", "Condition")
         val tracker = mutableListOf<MutableList<Any>>(
             headings.toMutableList(),
             row("Shirt", "Blue Plain - Lucido", "s1", "Lucido", "Sky Blue", "Plain", "Cotton", "Full", 40, "L", 45914, ""),
@@ -31,6 +31,17 @@ class WardrobeSyncTest {
         val shirts = mutableListOf("Blue Plain - Lucido", "White - College")
         var offline = false
         var listFails = false
+
+        /** Runs once, while the next write to the tab is on its way. */
+        var duringWrite: (() -> Unit)? = null
+
+        /** How many clothes had a row each time the dropdown was changed. */
+        val rowsWhenListed = mutableListOf<Int>()
+
+        fun addQueueColumn() {
+            headings = headings + "In queue"
+            tracker.forEachIndexed { i, row -> row += if (i == 0) "In queue" else "" }
+        }
 
         fun row(kind: String, name: String, id: String, vararg details: Any): MutableList<Any> =
             mutableListOf<Any>(kind, name, 12, 46000, "Open", 46355.5, id, "d-$id", "$id.webp", "$kind - $name.webp").apply { addAll(details) }
@@ -45,12 +56,16 @@ class WardrobeSyncTest {
                 url.endsWith("values:batchGet") && OutfitTracker.TAB in range ->
                     JSONObject().put("valueRanges", JSONArray().put(JSONObject().put("values", JSONArray(tracker.map { JSONArray(it) }))))
                 url.endsWith("values:batchGet") -> throw SheetsApiException(500, "no history here")
-                url.endsWith("values:batchUpdate") -> JSONObject().also { write(body!!.getJSONArray("data")) }
+                url.endsWith("values:batchUpdate") -> JSONObject().also {
+                    duringWrite?.let { action -> duringWrite = null; action() }
+                    write(body!!.getJSONArray("data"))
+                }
                 url.endsWith("values:batchClear") -> JSONObject().also { clear(body!!.getJSONArray("ranges").getString(0)) }
                 url.endsWith(":batchUpdate") -> JSONObject().also {
                     if (listFails) throw SheetsApiException(503, "busy")
                     val rule = body!!.getJSONArray("requests").getJSONObject(0).getJSONObject("setDataValidation").getJSONObject("rule")
                     val values = rule.getJSONObject("condition").getJSONArray("values")
+                    rowsWhenListed += tracker.size - 1
                     shirts.clear()
                     (0 until values.length()).forEach { shirts += values.getJSONObject(it).getString("userEnteredValue") }
                 }
@@ -130,9 +145,8 @@ class WardrobeSyncTest {
     @Test
     fun newClothesGetARowAndAPlaceInTheList() {
         addShirt()
-        waitFor { sheet.shirts.size == 3 }
+        waitFor { sheet.shirts.size == 3 && sheet.tracker.size == 3 }
         assertEquals(listOf("Blue Plain - Lucido", "White - College", "Red checked - HM"), sheet.shirts)
-        assertEquals(3, sheet.tracker.size)
         assertEquals(listOf<Any>("Shirt", "Red checked - HM"), sheet.tracker[2].take(2))
         assertEquals(listOf<Any>("", "", ""), sheet.tracker[2].subList(2, 5)) // the sheet's own formulas fill these
         assertEquals(
@@ -194,5 +208,36 @@ class WardrobeSyncTest {
         assertFalse(wardrobe.garments.orEmpty().single().inQueue)
         assertEquals("Lucido", wardrobe.garments.orEmpty().single().details[Detail.BRAND])
         assertEquals(before, sheet.tracker.map { it.toList() })
+    }
+
+    /** The sync that's running lists the new name; the one after it writes the row. Neither happens twice. */
+    @Test
+    fun clothesAddedDuringASyncGetBothOnce() {
+        sheet.duringWrite = { addShirt() }
+        wardrobe.startEditing(wardrobe.garments.orEmpty().single())
+        wardrobe.updateDraft { it.with(Detail.CONDITION, "Fading") }
+        wardrobe.saveDraft(emptyMap())
+        waitFor { sheet.shirts.size == 3 && sheet.tracker.size == 3 && wardrobe.backup !is BackupState.Running }
+        assertEquals(listOf(1), sheet.rowsWhenListed)
+        assertEquals("Fading", sheet.details(1)["Condition"])
+        wardrobe.refresh()
+        waitFor { wardrobe.backup !is BackupState.Running }
+        assertEquals(listOf("Blue Plain - Lucido", "Red checked - HM"), sheet.tracker.drop(1).map { it[1] })
+        assertEquals(3, sheet.shirts.size)
+    }
+
+    @Test
+    fun anInQueueColumnAddedLaterGetsTheChoicesAlreadyMade() {
+        wardrobe.setInQueue("s1", false)
+        wardrobe.saveQueue()
+        waitFor { !wardrobe.garments.orEmpty().single().inQueue && wardrobe.backup !is BackupState.Running }
+        sheet.addQueueColumn()
+        wardrobe.refresh()
+        waitFor { sheet.details(1)["In queue"] == "No" }
+        // Cleared in the sheet: it's back in the queue on the phone.
+        waitFor { wardrobe.backup !is BackupState.Running }
+        sheet.tracker[1][sheet.headings.indexOf("In queue")] = ""
+        wardrobe.refresh()
+        waitFor { wardrobe.garments.orEmpty().single().inQueue }
     }
 }
