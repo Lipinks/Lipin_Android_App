@@ -9,6 +9,7 @@ import android.os.Build
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -113,20 +114,22 @@ object OutfitPhotos {
     /** [file] decoded to roughly [sizePx] on its longer side, or null while loading (or if it's missing). */
     @Composable
     fun remember(file: File, sizePx: Int): ImageBitmap? {
-        val key = "${file.path}@$sizePx"
-        val image by produceState(initialValue = cache.get(key), key) {
-            if (value != null) return@produceState
-            value = withContext(Dispatchers.IO) {
-                if (!file.exists()) return@withContext null
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, bounds)
-                var sample = 1
-                while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= sizePx) sample *= 2
-                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-                    ?.asImageBitmap()
-                    ?.also { cache.put(key, it) }
+        val name = "${file.path}@$sizePx"
+        // Another file starts afresh. Otherwise the place would keep the picture it had before.
+        return key(name) {
+            val image by produceState(initialValue = cache.get(name)) {
+                if (value == null) value = withContext(Dispatchers.IO) { decode(file, sizePx) }?.also { cache.put(name, it) }
             }
+            image
         }
-        return image
+    }
+
+    private fun decode(file: File, sizePx: Int): ImageBitmap? {
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= sizePx) sample *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
     }
 }
