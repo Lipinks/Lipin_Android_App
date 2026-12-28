@@ -294,6 +294,7 @@ private fun WatchedLine(group: WatchedGroup, movies: MoviesViewModel, onOpen: ()
             if (about.isNotEmpty()) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(whenWatched(group.dates), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        ImdbButton(movies.imdbId(group.watched), group.watched.title)
     }
 }
 
@@ -323,14 +324,17 @@ private fun DaySheet(date: LocalDate, year: MovieYear, movies: MoviesViewModel, 
                         val dates = year.datesOf(watched)
                         if (dates.size > 1) Text(whenWatched(dates), style = MaterialTheme.typography.bodyMedium, color = soft)
                         Spacer(Modifier.height(2.dp))
-                        TextButton(
-                            onClick = {
-                                onDismiss()
-                                movies.startFixing(watched)
-                            },
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.semantics { contentDescription = "Choose another poster for ${watched.title}" },
-                        ) { Text(if (info?.posterFor(watched.season) == null) "Find its poster" else "Wrong poster?") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ImdbButton(movies.imdbId(watched), watched.title)
+                            TextButton(
+                                onClick = {
+                                    onDismiss()
+                                    movies.startFixing(watched)
+                                },
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.semantics { contentDescription = "Choose another poster for ${watched.title}" },
+                            ) { Text(if (info?.posterFor(watched.season) == null) "Find its poster" else "Wrong poster?") }
+                        }
                     }
                 }
             }

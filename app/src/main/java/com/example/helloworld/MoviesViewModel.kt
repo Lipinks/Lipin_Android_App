@@ -122,6 +122,9 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
     /** What TMDB says about [watched], or null while (or if) it's not known. */
     fun info(watched: Watched): MovieInfo? = found[MovieJson.PICKED + watched.key] ?: found[keyOf(watched)]
 
+    /** The title's ID on IMDb: the one its poster is from, or else the link in the sheet. */
+    fun imdbId(watched: Watched): String? = info(watched)?.imdbId ?: (PageId.of(year.linkOf(watched)) as? PageId.Imdb)?.id
+
     /** Finds each title on TMDB and gets its poster, a few at a time and in this order. */
     fun lookUp(titles: List<Watched>) {
         if (titles.isEmpty()) return
@@ -144,7 +147,7 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
                     val answer = asking(key) {
                         when (val page = PageId.of(year.linkOf(watched))) {
                             null -> service.best(watched.title, if (year.isShow(watched)) true else null)
-                                ?.let { if (it.isShow) service.details(it.id, isShow = true) else it }
+                                ?.let { service.details(it.id, it.isShow) } // with its IMDb ID, and a show's seasons
                             else -> service.page(page)
                         }
                     } ?: return@launch

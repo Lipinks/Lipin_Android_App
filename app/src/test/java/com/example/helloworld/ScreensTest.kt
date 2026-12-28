@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -362,6 +363,9 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         val day = SampleData.today.withDayOfMonth(19).format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale.ENGLISH))
         compose.onNodeWithContentDescription("$day: American Beauty, Mulholland Drive, Better Call Saul").performClick()
         shoot("18-movies-day")
+        compose.onAllNodesWithContentDescription("Open Mulholland Drive on IMDb").onLast().performClick() // the first is in the list behind
+        val opened = shadowOf(compose.activity.application).nextStartedActivity
+        assertEquals("https://www.imdb.com/title/tt106/" to IMDB_APP, opened.dataString to opened.`package`)
         // The wrong one: pick another, and it stays with the title.
         compose.onNodeWithContentDescription("Choose another poster for American Beauty").performClick()
         until { movies.picker?.results != null }
@@ -427,6 +431,10 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         assertEquals(listOf("The Green Mile", "Better Call Saul", "Home video"), routine.entry.movies.map { it.title })
         compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Add another"))
         shoot("19-movie-list")
+        // A title added as typed has no page there.
+        compose.onNodeWithContentDescription("Open The Green Mile on IMDb").performClick()
+        assertEquals("https://www.imdb.com/title/tt102/", shadowOf(compose.activity.application).nextStartedActivity.dataString)
+        compose.onNodeWithContentDescription("Open Home video on IMDb").assertDoesNotExist()
 
         // Change the show's episodes, then take the movie out.
         compose.onNode(hasText("Better Call Saul") and hasClickAction()).performClick()

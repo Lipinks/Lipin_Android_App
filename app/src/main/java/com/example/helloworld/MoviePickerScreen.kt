@@ -132,6 +132,7 @@ private fun WatchedRow(watched: Watched, movies: MoviesViewModel, onEdit: (() ->
             val about = watched.part ?: info?.about
             if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
+        ImdbButton(movies.imdbId(watched), watched.title)
         IconButton(onClick = onRemove) {
             Icon(
                 Icons.Default.Close,

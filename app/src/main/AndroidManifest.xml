@@ -4,6 +4,11 @@
     <!-- Needed to talk to Google Sheets over the internet. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- The IMDb button opens titles there. -->
+    <queries>
+        <package android:name="com.imdb.mobile" />
+    </queries>
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"
