@@ -2,6 +2,7 @@ package com.example.helloworld
 
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -88,12 +89,16 @@ class Tmdb(
         return infos(reply.optJSONArray("results"))
     }
 
-    /** The movie or show a title most likely means. [show] is null when either is possible. */
+    /**
+     * The movie or show a title most likely means. [show] is null when either is possible; a movie
+     * with that very name then comes first, since shows are written with their season.
+     */
     suspend fun best(title: String, show: Boolean?): MovieInfo? {
         val tries = listOf(title, title.substringAfter(": ", "")).filter { it.isNotBlank() }
         for (name in tries) {
             val found = search(name).filter { show == null || it.isShow == show }
-            val match = found.firstOrNull { plain(it.name) == plain(name) } ?: found.firstOrNull()
+            val same = found.filter { plain(it.name) == plain(name) }
+            val match = same.firstOrNull { !it.isShow } ?: same.firstOrNull() ?: found.firstOrNull()
             if (match != null) return match
         }
         return null
@@ -165,31 +170,50 @@ private suspend fun tmdbRequest(key: String, path: String, query: List<Pair<Stri
     return JSONObject(String(download(url, if (isToken) key else null), Charsets.UTF_8))
 }
 
-/** Gets one file or reply from TMDB. */
-internal suspend fun download(url: String, token: String? = null): ByteArray = withContext(Dispatchers.IO) {
-    try {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        var finished = false
+/** How often a request is tried. Some networks cut off one connection to TMDB in every few. */
+private const val TRIES = 3
+
+/** Runs [request], again if the connection breaks. A clear answer from TMDB is never asked for twice. */
+internal suspend fun <T> withRetries(pause: Long = 400, request: suspend () -> T): T {
+    repeat(TRIES - 1) { n ->
         try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                throw TmdbException(
-                    when (code) {
-                        401 -> "TMDB didn't accept the key. Check TMDB_KEY in local.properties and build the app again."
-                        404 -> "TMDB doesn't have that title any more."
-                        429 -> "TMDB is busy. Try again in a minute."
-                        else -> "TMDB answered with an error ($code). Try again later."
-                    },
-                )
-            }
-            connection.inputStream.use { it.readBytes() }.also { finished = true }
-        } finally {
-            if (!finished) connection.disconnect()
+            return request()
+        } catch (e: IOException) {
+            delay(pause * (n + 1))
         }
+    }
+    return try {
+        request()
     } catch (e: IOException) {
         throw TmdbException("Couldn't reach TMDB. Check your internet; some networks block it, so try another Wi-Fi or mobile data.")
+    }
+}
+
+/** Gets one file or reply from TMDB. */
+internal suspend fun download(url: String, token: String? = null): ByteArray = withContext(Dispatchers.IO) {
+    withRetries { downloadOnce(url, token) }
+}
+
+private fun downloadOnce(url: String, token: String?): ByteArray {
+    val connection = URL(url).openConnection() as HttpURLConnection
+    var finished = false
+    try {
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
+        if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            throw TmdbException(
+                when (code) {
+                    401 -> "TMDB didn't accept the key. Check TMDB_KEY in local.properties and build the app again."
+                    404 -> "TMDB doesn't have that title any more."
+                    429 -> "TMDB is busy. Try again in a minute."
+                    else -> "TMDB answered with an error ($code). Try again later."
+                },
+            )
+        }
+        return connection.inputStream.use { it.readBytes() }.also { finished = true }
+    } finally {
+        if (!finished) connection.disconnect()
     }
 }

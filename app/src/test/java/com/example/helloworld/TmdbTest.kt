@@ -5,7 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.LocalDate
 
 /** Reading TMDB's replies, in the form its reference pages give. */
@@ -53,6 +55,14 @@ class TmdbTest {
     }
 
     @Test
+    fun aTitleWithoutASeasonIsAMovieFirst() = runBlocking {
+        val show = """{"id":1,"name":"The Game","media_type":"tv"}"""
+        val movie = """{"id":2,"title":"The Game","media_type":"movie"}"""
+        assertEquals(2, tmdb("search/multi?The Game" to """{"results":[$show,$movie]}""").best("The Game", null)?.id)
+        assertEquals("only a show has the name", 1, tmdb("search/multi?The Game" to """{"results":[{"id":3,"title":"The Game Plan","media_type":"movie"},$show]}""").best("The Game", null)?.id)
+    }
+
+    @Test
     fun anImdbLinkLeadsToTheShowAndItsSeasons() = runBlocking {
         val service = tmdb("find/tt0944947" to """{"movie_results":[],"tv_results":[$thrones]}""", "tv/1399" to thronesDetails)
         val show = service.page(PageId.of("https://www.imdb.com/title/tt0944947/")!!)!!
@@ -68,6 +78,19 @@ class TmdbTest {
         assertEquals("tt1", movie.imdbId)
         assertEquals("a title TMDB doesn't have", null, tmdb("find/tt2" to """{"movie_results":[],"tv_results":[]}""").page(PageId.Imdb("tt2")))
         assertEquals(null, tmdb("movie/9" to """{"id":9,"title":"X","imdb_id":null}""").details(9, false).imdbId)
+    }
+
+    @Test
+    fun aBrokenConnectionIsTriedAgain() = runBlocking {
+        var tries = 0
+        assertEquals("ok", withRetries(pause = 1) { if (++tries < 3) throw IOException("reset") else "ok" })
+        tries = 0
+        val gaveUp = runCatching { withRetries<String>(pause = 1) { tries++; throw IOException("reset") } }
+        assertEquals(3, tries)
+        assertTrue(gaveUp.exceptionOrNull() is TmdbException)
+        tries = 0
+        runCatching { withRetries<String>(pause = 1) { tries++; throw TmdbException("wrong key") } }
+        assertEquals("an answer isn't asked for again", 1, tries)
     }
 
     @Test
