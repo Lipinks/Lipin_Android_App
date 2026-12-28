@@ -6,6 +6,9 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeDown
@@ -148,6 +152,14 @@ abstract class ScreensTest(private val theme: String) {
     protected fun until(done: () -> Boolean) = compose.waitUntil(10_000) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
         done()
+    }
+
+    /** Movies is behind the ☰ of every page. */
+    protected fun openMovies() {
+        compose.onNodeWithContentDescription("Others").performClick()
+        compose.waitForIdle()
+        tap("Movies")
+        compose.waitForIdle()
     }
 
     protected fun tap(text: String) = compose.onAllNodesWithText(text).onLast().performClick()
@@ -352,7 +364,7 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
     fun movies() {
         movies.show(SampleData.movieYear)
         open()
-        tap("Movies")
+        openMovies()
         // Every title but the home video has a poster in the end.
         until { movies.info(Watched("Mulholland Drive")) != null && movies.info(Watched("Better Call Saul", 5)) != null }
         shoot("18-movies")
@@ -381,7 +393,7 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         movies.tmdb = null
         movies.show(SampleData.movieYear)
         open()
-        tap("Movies")
+        openMovies()
         shoot("18-movies-no-key")
     }
 
@@ -449,10 +461,25 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
     }
 
     @Test
-    fun settings() {
+    fun others() {
         open()
-        compose.onNodeWithContentDescription("Settings").performClick()
-        shoot("11-settings")
+        // Only the three modules, and the open one's Analytics, are in the bar.
+        compose.onAllNodes(isSelectable() and hasClickAction() and hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))).fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
+            .let { labels -> assertEquals(listOf("Routines", "Analytics", "Expenses", "Tasks"), labels.filter { it.length > 3 }) }
+        compose.onNodeWithContentDescription("Others").performClick()
+        shoot("11-others")
+        // Movies opens over it, and going back returns there and then to the day.
+        tap("Movies")
+        compose.waitForIdle()
+        compose.onNodeWithText("Movies").assertIsDisplayed()
+        compose.onNodeWithText("Fingerprint unlock").assertDoesNotExist() // covered
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Fingerprint unlock").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Fingerprint unlock").assertDoesNotExist()
     }
 
     @Test

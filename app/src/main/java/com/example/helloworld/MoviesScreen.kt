@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -66,7 +68,7 @@ private const val POSTER_RATIO = 2f / 3f
 
 /** A calendar of what you watched, each day with its poster. Never changes the sheet. */
 @Composable
-fun MoviesScreen(movies: MoviesViewModel) {
+fun MoviesScreen(movies: MoviesViewModel, onClose: () -> Unit) {
     val state = movies.state
     val month = movies.month
     var openDay by remember { mutableStateOf<LocalDate?>(null) }
@@ -75,11 +77,9 @@ fun MoviesScreen(movies: MoviesViewModel) {
             val year = (state as? MoviesState.Ready)?.year
             PageHeader(
                 title = "Movies",
+                leading = { HeaderButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClose) },
                 subtitle = year?.let { "${count(it.titlesIn(month), "title")} · ${count(it.daysIn(month), "day")} in ${monthName(month)}" },
-                actions = {
-                    RefreshButton(movies.refreshing && state is MoviesState.Ready, movies::reload)
-                    SettingsButton()
-                },
+                actions = { RefreshButton(movies.refreshing && state is MoviesState.Ready, movies::reload) },
             ) {
                 MonthStrip(month, onSelect = { if (it != null) movies.selectMonth(it) })
             }

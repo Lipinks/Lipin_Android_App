@@ -30,11 +30,11 @@ import androidx.fragment.app.FragmentActivity
 /**
  * The app's single screen. It asks for your fingerprint when the app opens, and again when
  * you come back after more than a minute away. Your phone's PIN or pattern works as a backup.
- * Settings can turn this off.
+ * The Others page can turn this off.
  */
 class MainActivity : FragmentActivity() {
 
-    /** Fingerprint unlock is on (the Settings switch). */
+    /** Fingerprint unlock is on (the switch in Others). */
     private var lockEnabled by mutableStateOf(true)
 
     private var unlocked by mutableStateOf(false)
@@ -50,7 +50,7 @@ class MainActivity : FragmentActivity() {
 
     private lateinit var prompt: BiometricPrompt
 
-    /** Asks for your fingerprint before Settings turns the lock off. */
+    /** Asks for your fingerprint before Others turns the lock off. */
     private lateinit var confirmPrompt: BiometricPrompt
     private var onConfirmDone: ((String?) -> Unit)? = null
 
@@ -163,7 +163,7 @@ class MainActivity : FragmentActivity() {
             BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         }
 
-    /** The Settings switch. Turning the lock on is instant; turning it off needs your fingerprint first. */
+    /** The switch in Others. Turning the lock on is instant; turning it off needs your fingerprint first. */
     private fun changeLock(enabled: Boolean, onDone: (String?) -> Unit) {
         if (enabled) {
             saveLockEnabled(true)

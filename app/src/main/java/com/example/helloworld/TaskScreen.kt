@@ -96,7 +96,7 @@ fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
                     title = "Task analytics",
                     actions = {
                         RefreshButton(viewModel.refreshing && loaded, onRefresh = { guarded(viewModel::reload) }, enabled = !busy)
-                        SettingsButton()
+                        OthersButton()
                     },
                 ) {
                     MonthStrip(viewModel.analyticsMonth, viewModel::selectAnalyticsMonth, allLabel = "All ${SheetConfig.FIRST_DAY.year}")

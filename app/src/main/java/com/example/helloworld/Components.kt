@@ -290,7 +290,7 @@ fun DayHeader(
             HeaderButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day", onPrevious, canGoBack)
             HeaderButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day", onNext, canGoForward)
             RefreshButton(refreshing, onRefresh, enabled)
-            SettingsButton()
+            OthersButton()
         }
         below()
     }

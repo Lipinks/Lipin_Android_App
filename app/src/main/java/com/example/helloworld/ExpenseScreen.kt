@@ -89,7 +89,7 @@ fun ExpensesScreen(viewModel: ExpenseViewModel, view: ExpenseView) {
                 title = if (view == ExpenseView.ANALYTICS) "Expense analytics" else "Expenses",
                 actions = {
                     RefreshButton(viewModel.refreshing && data != null, viewModel::reload)
-                    SettingsButton()
+                    OthersButton()
                 },
             ) {
                 MonthStrip(viewModel.month, onSelect = { month -> if (month != null) viewModel.selectMonth(month) })

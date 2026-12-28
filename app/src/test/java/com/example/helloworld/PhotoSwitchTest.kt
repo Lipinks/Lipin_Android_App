@@ -51,7 +51,7 @@ class PhotoSwitchTest : ScreensTest("light") {
         movies.show(MovieYear(mapOf(december to listOf(Watched("The Untouchables")), november to listOf(Watched("The Green Mile")))))
         movies.selectMonth(YearMonth.of(2026, 12))
         open()
-        tap("Movies")
+        openMovies()
         /** The colour near the bottom corner of a day's poster, clear of its name. */
         fun color(day: String): String {
             shoot("18-movies-month")

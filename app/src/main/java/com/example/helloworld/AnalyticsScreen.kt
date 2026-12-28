@@ -55,7 +55,7 @@ fun AnalyticsScreen(viewModel: AnalyticsViewModel) {
                 title = "Routine analytics",
                 actions = {
                     RefreshButton(viewModel.refreshing && viewModel.state is AnalyticsState.Ready, viewModel::reload)
-                    SettingsButton()
+                    OthersButton()
                 },
             ) {
                 MonthStrip(viewModel.month, onSelect = { month -> if (month != null) viewModel.selectMonth(month) })

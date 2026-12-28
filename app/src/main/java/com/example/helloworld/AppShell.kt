@@ -124,38 +124,37 @@ fun RoutineApp(viewModel: RoutineViewModel = viewModel()) {
 private enum class Module(val label: String) {
     ROUTINES("Routines"),
     EXPENSES("Expenses"),
-    TASKS("Tasks"),
-    MOVIES("Movies");
+    TASKS("Tasks");
 
     val icon: ImageVector
         get() = when (this) {
             ROUTINES -> LipinIcons.Routines
             EXPENSES -> LipinIcons.Expenses
             TASKS -> LipinIcons.Tasks
-            MOVIES -> LipinIcons.Movies
         }
 }
 
-/** Every page, in swipe order: each module's own page, then its analytics if it has them. */
+/** Every page, in swipe order: each module's own page, then its analytics. */
 private enum class Page(val module: Module, val isAnalytics: Boolean) {
     DAILY_ENTRY(Module.ROUTINES, false),
     ROUTINE_ANALYTICS(Module.ROUTINES, true),
     EXPENSE_ENTRIES(Module.EXPENSES, false),
     EXPENSE_ANALYTICS(Module.EXPENSES, true),
     TASK_DAY(Module.TASKS, false),
-    TASK_ANALYTICS(Module.TASKS, true),
-    MOVIES(Module.MOVIES, false);
+    TASK_ANALYTICS(Module.TASKS, true);
 
     companion object {
-        fun of(module: Module): Page = entries.first { it.module == module && !it.isAnalytics }
-        fun analyticsOf(module: Module): Page? = entries.firstOrNull { it.module == module && it.isAnalytics }
+        /** The page at [index]. A position remembered from an older version can be past the end. */
+        fun at(index: Int): Page = entries[index.coerceIn(entries.indices)]
+
+        fun of(module: Module, analytics: Boolean): Page = entries.first { it.module == module && it.isAnalytics == analytics }
     }
 }
 
 /**
- * The signed-in app: Routines, Expenses, Tasks and Movies in the bottom bar, with the open module's
- * Analytics next to it. Swipe between all the pages, or tap the bar. Settings, Clothes and the
- * forms slide over the pages, which stay as they were underneath.
+ * The signed-in app: Routines, Expenses and Tasks in the bottom bar, with the open module's
+ * Analytics next to it. Swipe between all six pages, or tap the bar. Others, Movies, Clothes and
+ * the forms slide over the pages, which stay as they were underneath.
  */
 @Composable
 private fun SignedInApp(dayViewModel: RoutineViewModel) {
@@ -166,8 +165,9 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     val movies = viewModel<MoviesViewModel>()
     val pager = rememberPagerState { Page.entries.size }
     val scope = rememberCoroutineScope()
-    val currentPage = Page.entries[pager.currentPage]
-    var showingSettings by rememberSaveable { mutableStateOf(false) }
+    val currentPage = Page.at(pager.currentPage)
+    var showingOthers by rememberSaveable { mutableStateOf(false) }
+    var showingMovies by rememberSaveable { mutableStateOf(false) }
     var showingWardrobe by rememberSaveable { mutableStateOf(false) }
 
     // Every page's messages come up in the same place, over whatever is open.
@@ -200,19 +200,21 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
 
     // Fetch fresh data when you land on a page, not while it slides past.
     LaunchedEffect(pager.settledPage) {
-        val page = Page.entries[pager.settledPage]
+        val page = Page.at(pager.settledPage)
         when (page.module) {
             Module.ROUTINES -> if (page.isAnalytics) analyticsViewModel.reload()
             Module.EXPENSES -> if (loadedModule != Module.EXPENSES) expenseViewModel.reload()
             Module.TASKS -> if (loadedModule != Module.TASKS) taskViewModel.reload()
-            Module.MOVIES -> if (loadedModule != Module.MOVIES) movies.reload()
         }
         loadedModule = page.module
     }
 
+    // Movies reads the sheet each time it's opened, so today's entry shows up.
+    LaunchedEffect(showingMovies) { if (showingMovies) movies.reload() }
+
     // Back: from analytics to its module, then from any module to Daily entry.
     BackHandler(enabled = currentPage != Page.DAILY_ENTRY) {
-        showPage(if (currentPage.isAnalytics) Page.of(currentPage.module) else Page.DAILY_ENTRY)
+        showPage(if (currentPage.isAnalytics) Page.of(currentPage.module, analytics = false) else Page.DAILY_ENTRY)
     }
 
     val draft = expenseViewModel.draft
@@ -220,12 +222,12 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     val editingExpense = draft != null && expenseData != null
     val clothesDraft = wardrobe.draft
     val picker = movies.picker
-    val covered = showingSettings || showingWardrobe || editingExpense || clothesDraft != null || picker != null
+    val covered = showingOthers || showingMovies || showingWardrobe || editingExpense || clothesDraft != null || picker != null
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Every page header can open Settings.
-        val openSettings = remember { { showingSettings = true } }
-        CompositionLocalProvider(LocalOpenSettings provides openSettings) {
+        // Every page header can open Others.
+        val openOthers = remember { { showingOthers = true } }
+        CompositionLocalProvider(LocalOpenOthers provides openOthers) {
             // While something covers the pages, a screen reader shouldn't find them.
             Column(Modifier.fillMaxSize().imePadding().then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
                 HorizontalPager(
@@ -241,7 +243,6 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
                         Page.EXPENSE_ANALYTICS -> ExpensesScreen(expenseViewModel, ExpenseView.ANALYTICS)
                         Page.TASK_DAY -> TasksScreen(taskViewModel, TaskView.DAY)
                         Page.TASK_ANALYTICS -> TasksScreen(taskViewModel, TaskView.ANALYTICS)
-                        Page.MOVIES -> MoviesScreen(movies)
                     }
                 }
                 // The keyboard gets the bar's space while you type.
@@ -252,8 +253,12 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
             }
         }
 
-        SlideOver(showingSettings, onBack = { showingSettings = false }) {
-            SettingsScreen(snackbar, onClose = { showingSettings = false })
+        SlideOver(showingOthers, covered = showingMovies, onBack = { showingOthers = false }) {
+            OthersScreen(snackbar, onOpenMovies = { showingMovies = true }, onClose = { showingOthers = false })
+        }
+        // Over Others, so going back returns there.
+        SlideOver(showingMovies, covered = picker != null, onBack = { showingMovies = false }) {
+            MoviesScreen(movies, onClose = { showingMovies = false })
         }
         SlideOver(showingWardrobe, onBack = { showingWardrobe = false }) {
             WardrobeScreen(wardrobe, onClose = { showingWardrobe = false })
@@ -294,9 +299,15 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     }
 }
 
-/** A whole screen that slides over the pages. */
+/** A whole screen that slides over the pages. While another one covers it, a screen reader shouldn't find it. */
 @Composable
-private fun SlideOver(visible: Boolean, onBack: () -> Unit, fromBelow: Boolean = false, content: @Composable () -> Unit) {
+private fun SlideOver(
+    visible: Boolean,
+    onBack: () -> Unit,
+    fromBelow: Boolean = false,
+    covered: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val ease = tween<IntOffset>(280, easing = FastOutSlowInEasing)
     AnimatedVisibility(
         visible = visible,
@@ -304,11 +315,15 @@ private fun SlideOver(visible: Boolean, onBack: () -> Unit, fromBelow: Boolean =
         exit = (if (fromBelow) slideOutVertically(ease) { it / 3 } else slideOutHorizontally(ease) { it / 3 }) + fadeOut(tween(180)),
     ) {
         BackHandler(enabled = visible, onBack = onBack)
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
+        Surface(
+            modifier = Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics {} else Modifier),
+            color = MaterialTheme.colorScheme.background,
+            content = content,
+        )
     }
 }
 
-/** The modules; the open one widens into a band shared with its Analytics, if it has them. */
+/** Three modules; the open one widens into a band shared with its Analytics. */
 @Composable
 private fun BottomBar(current: Page, unfinishedDays: Int, onShow: (Page) -> Unit) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
@@ -324,10 +339,10 @@ private fun BottomBar(current: Page, unfinishedDays: Int, onShow: (Page) -> Unit
         ) {
             Module.entries.forEach { module ->
                 val open = module == current.module
-                val main = Page.of(module)
-                val analytics = Page.analyticsOf(module)
+                val main = Page.of(module, analytics = false)
+                val analytics = Page.of(module, analytics = true)
                 val width by animateFloatAsState(
-                    targetValue = if (open && analytics != null) 2f else 1f,
+                    targetValue = if (open) 2f else 1f,
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
                     label = "band",
                 )
@@ -345,7 +360,7 @@ private fun BottomBar(current: Page, unfinishedDays: Int, onShow: (Page) -> Unit
                         modifier = Modifier.weight(1f),
                     )
                     val extra = width - 1f
-                    if (analytics != null && extra > 0.02f) {
+                    if (extra > 0.02f) {
                         BarItem(
                             icon = LipinIcons.Analytics,
                             label = "Analytics",
