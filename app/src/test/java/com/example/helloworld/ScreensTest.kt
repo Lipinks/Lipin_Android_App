@@ -2,6 +2,7 @@ package com.example.helloworld
 
 import android.app.Application
 import android.content.ComponentName
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -19,6 +20,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
@@ -42,6 +47,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
 
 /** Fingerprint unlock, turned on. */
 private object LockOn : AppLockSettings {
@@ -82,6 +88,7 @@ abstract class ScreensTest(private val theme: String) {
     protected lateinit var expenses: ExpenseViewModel
     protected lateinit var tasks: TaskViewModel
     protected lateinit var wardrobe: WardrobeViewModel
+    protected lateinit var movies: MoviesViewModel
 
     @Before
     fun fillWithSampleData() {
@@ -111,6 +118,11 @@ abstract class ScreensTest(private val theme: String) {
         wardrobe = models[WardrobeViewModel::class.java].apply {
             put("history", SampleData.history)
         }
+        movies = models[MoviesViewModel::class.java].apply {
+            holdLoading("job")
+            tmdb = SampleData.fakeTmdb
+            fetchPicture = { url -> SampleData.drawPoster(url) }
+        }
     }
 
     protected fun open() {
@@ -129,6 +141,12 @@ abstract class ScreensTest(private val theme: String) {
         Thread.sleep(150) // photos decode off the main thread
         compose.waitForIdle()
         captureScreenRoboImage("build/screens/$theme/$name.png", RoborazziOptions(taskType = RoborazziTaskType.Record))
+    }
+
+    /** Waits for [done], letting the app's own short pauses pass too. */
+    protected fun until(done: () -> Boolean) = compose.waitUntil(10_000) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        done()
     }
 
     protected fun tap(text: String) = compose.onAllNodesWithText(text).onLast().performClick()
@@ -300,8 +318,9 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
 
         // The day after a "No work" day still starts on the last real task, with the box empty.
         val last = data.lastFilledRow!!
-        val own = data.blockAt(last)!!
-        val blocks = data.blocks - own + own.copy(end = last - 1) + TaskBlock(last, last, "No work", NoWork.COLOR)
+        // The sample grows with the date, so on some days its last task is only that one day long.
+        val own = data.blocks.last { it.start < last }
+        val blocks = data.blocks.filter { it.start < own.start } + own.copy(end = last - 1) + TaskBlock(last, last, "No work", NoWork.COLOR)
         tasks.put("state", TaskState.Ready(TaskData(data.sheetId, data.rows, blocks, data.formats)))
         tasks.showDate(SampleData.today)
         assertEquals(false, tasks.draft!!.noWork)
@@ -326,6 +345,99 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         shoot("10-task-analytics")
         scroll()
         shoot("10-task-analytics-2")
+    }
+
+    @Test
+    fun movies() {
+        movies.show(SampleData.movieYear)
+        open()
+        tap("Movies")
+        // Every title but the home video has a poster in the end.
+        until { movies.info(Watched("Mulholland Drive")) != null && movies.info(Watched("Better Call Saul", 5)) != null }
+        shoot("18-movies")
+        scroll()
+        shoot("18-movies-2")
+        repeat(2) { compose.onNode(isRoot()).performTouchInput { swipeDown(startY = height * 0.4f, endY = height * 0.85f) } }
+        compose.waitForIdle()
+        val day = SampleData.today.withDayOfMonth(19).format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale.ENGLISH))
+        compose.onNodeWithContentDescription("$day: American Beauty, Mulholland Drive, Better Call Saul").performClick()
+        shoot("18-movies-day")
+        // The wrong one: pick another, and it stays with the title.
+        compose.onNodeWithContentDescription("Choose another poster for American Beauty").performClick()
+        until { movies.picker?.results != null }
+        movies.search("1917")
+        until { movies.picker?.results?.singleOrNull()?.name == "1917" }
+        compose.onNode(hasText("2019 · Movie") and hasClickAction()).performClick()
+        until { movies.info(Watched("American Beauty"))?.name == "1917" }
+        assertEquals(null, movies.picker)
+    }
+
+    @Test
+    fun moviesWithoutAKey() {
+        movies.tmdb = null
+        movies.show(SampleData.movieYear)
+        open()
+        tap("Movies")
+        shoot("18-movies-no-key")
+    }
+
+    @Test
+    fun addingMoviesToADay() {
+        movies.show(SampleData.movieYear)
+        open()
+        compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Add a movie or show"))
+        tap("Add a movie or show")
+        compose.waitForIdle()
+        fun addAnother() {
+            tap("Add another") // no scrolling: it stays clear of the save button
+            compose.waitForIdle()
+        }
+        fun type(text: String) = compose.onNodeWithContentDescription("Movie or show name").performTextInput(text)
+        type("the")
+        until { movies.picker?.results.orEmpty().isNotEmpty() }
+        shoot("19-movie-search")
+        compose.onNode(hasText("The Green Mile") and hasClickAction()).performClick()
+        until { movies.picker == null }
+        assertEquals("The Green Mile", routine.entry.text(RoutineField.MOVIES))
+        assertEquals("https://www.imdb.com/title/tt102/", routine.entry.movies.single().link)
+
+        // A show starts at the season you were on, and asks for the episodes.
+        shoot("19-movie-first")
+        addAnother()
+        type("saul")
+        until { movies.picker?.results.orEmpty().isNotEmpty() }
+        compose.onNode(hasText("Better Call Saul") and hasClickAction()).performClick()
+        until { movies.picker?.show != null }
+        assertEquals(5, movies.picker?.show?.season)
+        compose.onNodeWithContentDescription("Season 6").performClick()
+        compose.onNodeWithContentDescription("Episode 2").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Episode 4").performScrollTo().performClick()
+        shoot("19-movie-season")
+        tap("Add to the day")
+        compose.waitForIdle()
+        assertEquals("The Green Mile, Better Call Saul S06E02-E04", routine.entry.text(RoutineField.MOVIES))
+
+        // Something TMDB doesn't have, typed in small letters.
+        addAnother()
+        type("home video")
+        until { movies.picker?.results != null }
+        shoot("19-movie-typed")
+        tap("Add \"home video\" as typed")
+        compose.waitForIdle()
+        assertEquals(listOf("The Green Mile", "Better Call Saul", "Home video"), routine.entry.movies.map { it.title })
+        compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Add another"))
+        shoot("19-movie-list")
+
+        // Change the show's episodes, then take the movie out.
+        compose.onNode(hasText("Better Call Saul") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Episode 7").performScrollTo().performClick()
+        tap("Done")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Remove The Green Mile").performClick()
+        compose.waitForIdle()
+        assertEquals("Better Call Saul S06E07, Home video", routine.entry.text(RoutineField.MOVIES))
+        assertEquals(listOf("https://www.imdb.com/title/tt3032476/", null), routine.entry.movies.map { it.link })
     }
 
     @Test

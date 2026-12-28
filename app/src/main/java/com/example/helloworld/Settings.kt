@@ -122,6 +122,11 @@ fun SettingsScreen(snackbar: SnackbarHostState, onClose: () -> Unit) {
                     },
                 )
             }
+            // TMDB asks every app that uses it to say this.
+            Note(
+                "Movie posters and search come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            )
         }
     }
 }

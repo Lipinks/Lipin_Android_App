@@ -44,6 +44,10 @@ class RoutineRepository(private val api: SheetsApi) {
                 FieldKind.CHOICE, FieldKind.MULTI_CHOICE, FieldKind.TEXT ->
                     entry.withText(field, cell?.optString("formattedValue").orEmpty())
             }
+            if (field == RoutineField.MOVIES) {
+                // The text stays as it's typed in the sheet; only the links come along.
+                entry = entry.copy(movieLinks = DayEntry().withMovies(MovieCell.read(cell)).movieLinks)
+            }
             if (field.kind == FieldKind.CHOICE || field.kind == FieldKind.MULTI_CHOICE) {
                 options[field] = dropdownOptions(cell)
             }
@@ -112,7 +116,7 @@ class RoutineRepository(private val api: SheetsApi) {
             ?: throw RowMissingException("The row for this date is no longer in the '$tab' tab.")
 
         val data = JSONArray()
-        for (field in fields) {
+        for (field in fields - RoutineField.MOVIES) {
             data.put(
                 JSONObject()
                     .put("range", "${quote(tab)}!${field.column}$row")
@@ -120,7 +124,52 @@ class RoutineRepository(private val api: SheetsApi) {
             )
         }
         // RAW stores exactly what we send: text never turns into a formula or a date.
-        api.batchUpdateValues(JSONObject().put("valueInputOption", "RAW").put("data", data))
+        if (data.length() > 0) api.batchUpdateValues(JSONObject().put("valueInputOption", "RAW").put("data", data))
+        if (RoutineField.MOVIES in fields) saveMovies(tab, row, entry.movies)
+    }
+
+    /**
+     * Writes the Movies\Series cell with a link on each title. A title that's already in the cell
+     * keeps the link it has there, unless you picked another page for it.
+     */
+    private suspend fun saveMovies(tab: String, row: Int, movies: List<Watched>) {
+        val field = RoutineField.MOVIES
+        val sheet = api.getCells("${quote(tab)}!${field.column}$row", "sheets(properties(sheetId),data(rowData(values(${MovieCell.FIELDS}))))")
+            .optJSONArray("sheets")?.optJSONObject(0)
+        val sheetId = sheet?.optJSONObject("properties")?.optInt("sheetId") ?: throw RowMissingException("The '$tab' tab is no longer there.")
+        val cell = sheet.optJSONArray("data")?.optJSONObject(0)?.optJSONArray("rowData")?.optJSONObject(0)?.optJSONArray("values")?.optJSONObject(0)
+        val links = MovieCell.read(cell).filter { it.link != null }.associate { it.key to it.link }
+        val written = MovieCell.write(movies.map { it.copy(link = it.link ?: links[it.key]) })
+        val range = JSONObject().put("sheetId", sheetId).put("startRowIndex", row - 1).put("endRowIndex", row)
+            .put("startColumnIndex", field.columnIndex).put("endColumnIndex", field.columnIndex + 1)
+        val update = JSONObject().put("range", range)
+            .put("rows", JSONArray().put(JSONObject().put("values", JSONArray().put(written))))
+            // Whatever isn't in the cell is cleared, so an old link can't stay on a new title.
+            .put("fields", "userEnteredValue,textFormatRuns,userEnteredFormat.textFormat.link")
+        api.batchUpdate(JSONObject().put("requests", JSONArray().put(JSONObject().put("updateCells", update))))
+    }
+
+    /** Everything you watched in 2026, by day, with the links on the titles. One read; nothing changes. */
+    suspend fun loadMovies(): Map<LocalDate, List<Watched>> {
+        val tab = SheetConfig.TAB_NAME
+        val field = RoutineField.MOVIES
+        val data = api.getCells(
+            listOf("${quote(tab)}!A:A", "${quote(tab)}!${field.column}:${field.column}"),
+            "sheets(data(rowData(values(effectiveValue,${MovieCell.FIELDS}))))",
+        ).optJSONArray("sheets")?.optJSONObject(0)?.optJSONArray("data")
+        fun rows(part: Int): JSONArray = data?.optJSONObject(part)?.optJSONArray("rowData") ?: JSONArray()
+        fun cell(rows: JSONArray, row: Int): JSONObject? = rows.optJSONObject(row)?.optJSONArray("values")?.optJSONObject(0)
+
+        val dates = rows(0)
+        val movies = rows(1)
+        val heading = cell(movies, 0)?.optString("formattedValue").orEmpty().trim()
+        if (!heading.equals(field.header, ignoreCase = true)) throw wrongHeading(tab, field, heading)
+        return (1 until minOf(dates.length(), movies.length())).mapNotNull { row ->
+            val value = cell(dates, row)?.optJSONObject("effectiveValue")
+            val date = dateOf(value?.opt("numberValue") ?: value?.opt("stringValue"))?.takeIf { SheetConfig.isInRange(it) }
+            val watched = MovieCell.read(cell(movies, row))
+            if (date == null || watched.isEmpty()) null else date to watched
+        }.toMap()
     }
 
     /**
@@ -278,14 +327,16 @@ class RoutineRepository(private val api: SheetsApi) {
         for (field in RoutineField.entries) {
             val actual = columns?.optJSONArray(field.columnIndex)?.opt(0)?.toString()?.trim().orEmpty()
             if (!actual.equals(field.header, ignoreCase = true)) {
-                throw SheetLayoutException(
-                    "Column ${field.column} in the '$tab' tab is headed \"$actual\", but the app " +
-                        "expects \"${field.header}\" (${field.label}). Nothing was read or changed. " +
-                        "Update RoutineFields.kt to match the sheet."
-                )
+                throw wrongHeading(tab, field, actual)
             }
         }
     }
+
+    private fun wrongHeading(tab: String, field: RoutineField, actual: String) = SheetLayoutException(
+        "Column ${field.column} in the '$tab' tab is headed \"$actual\", but the app " +
+            "expects \"${field.header}\" (${field.label}). Nothing was read or changed. " +
+            "Update RoutineFields.kt to match the sheet."
+    )
 
     private fun sheetValue(entry: DayEntry, field: RoutineField): Any = when (field.kind) {
         // Sheets stores a time as a fraction of a day: 6:00 AM = 0.25. An empty string clears the cell.
@@ -347,7 +398,7 @@ class RoutineRepository(private val api: SheetsApi) {
         const val MINUTES_PER_DAY = 1440.0
 
         /** What the app reads about a day's cells. */
-        const val CELL_FIELDS = "sheets(data(rowData(values(effectiveValue,formattedValue,dataValidation))))"
+        const val CELL_FIELDS = "sheets(data(rowData(values(effectiveValue,dataValidation,${MovieCell.FIELDS}))))"
 
         /** The row each date was last found in. Only a hint for reading: it's checked every time. */
         val rowsSeen = ConcurrentHashMap<LocalDate, Int>()

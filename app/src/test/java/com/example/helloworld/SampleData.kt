@@ -8,6 +8,9 @@ import android.graphics.Path
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Job
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
@@ -194,6 +197,69 @@ object SampleData {
         path.close()
         Canvas(bitmap).drawPath(path, paint)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    // ------------------------------------------------------------ movies
+
+    private val films = listOf(
+        Triple("The Untouchables", 1987, 0xFF7B2D3B), Triple("Saving Private Ryan", 1998, 0xFF4A5A3C), Triple("The Green Mile", 1999, 0xFF2F5D50),
+        Triple("1917", 2019, 0xFF8A6D3B), Triple("The Good, the Bad and the Ugly", 1966, 0xFFC27C2C), Triple("American Beauty", 1999, 0xFFA8324A),
+        Triple("Mulholland Drive", 2001, 0xFF2C3E63),
+    )
+
+    /** Titles on TMDB, for [fakeTmdb]. */
+    val movieInfos: List<MovieInfo> = films.mapIndexed { i, (name, year, _) -> MovieInfo(100 + i, false, name, year, "/film$i.png", "tt10$i") } +
+        MovieInfo(60059, true, "Better Call Saul", 2015, "/saul.png", "tt3032476", (1..6).map { SeasonInfo(it, if (it == 6) 13 else 10, "/saul$it.png") })
+
+    /** This month: a few movies, two in one day, and a show over several days. The last one isn't on TMDB. */
+    val movieYear: MovieYear = run {
+        val first = today.withDayOfMonth(1)
+        fun film(i: Int) = Watched(films[i].first)
+        MovieYear(
+            mapOf(
+                first.minusDays(1) to listOf(Watched("Better Call Saul", 4, 1..2, "https://www.imdb.com/title/tt3032476/")),
+                first to listOf(Watched("Better Call Saul", 4, 3..5)),
+                first.plusDays(1) to listOf(Watched("Better Call Saul", 4, 6..6), film(0)),
+                first.plusDays(4) to listOf(film(1), film(2)),
+                first.plusDays(5) to listOf(film(3)),
+                first.plusDays(11) to listOf(film(4)),
+                first.plusDays(12) to listOf(Watched("Better Call Saul", 5, 1..3)),
+                first.plusDays(18) to listOf(film(5), film(6), Watched("Better Call Saul", 5, 4..4)),
+                first.plusDays(19) to listOf(Watched("A home video of the trip")),
+            ),
+        )
+    }
+
+    /** Answers like TMDB does, from [movieInfos]. */
+    val fakeTmdb = Tmdb("key") { path, query ->
+        fun json(info: MovieInfo) = JSONObject().put("id", info.id).put("media_type", if (info.isShow) "tv" else "movie")
+            .put(if (info.isShow) "name" else "title", info.name).put(if (info.isShow) "first_air_date" else "release_date", "${info.year}-01-01")
+            .put("poster_path", info.poster).put("imdb_id", info.imdbId)
+            .put("seasons", JSONArray(info.seasons.map { JSONObject().put("season_number", it.number).put("episode_count", it.episodes).put("poster_path", it.poster) }))
+        val name = query.firstOrNull { it.first == "query" }?.second
+        when {
+            name != null -> JSONObject().put("results", JSONArray(movieInfos.filter { it.name.contains(name, ignoreCase = true) }.map(::json)))
+            path.startsWith("find/") -> {
+                val hits = movieInfos.filter { it.imdbId == path.removePrefix("find/") }
+                JSONObject().put("movie_results", JSONArray(hits.filter { !it.isShow }.map(::json))).put("tv_results", JSONArray(hits.filter { it.isShow }.map(::json)))
+            }
+            else -> json(movieInfos.first { it.id == path.substringAfter('/').toInt() })
+        }
+    }
+
+    /** A made-up poster: a colour of its own, a big circle and the name. */
+    fun drawPoster(url: String): ByteArray {
+        val file = url.substringAfterLast('/')
+        val film = Regex("film(\\d)").find(file)?.groupValues?.get(1)?.toInt()
+        val season = Regex("saul(\\d)").find(file)?.groupValues?.get(1)?.toInt() ?: 0
+        val bitmap = Bitmap.createBitmap(342, 513, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor((if (film != null) films[film].third else 0xFFB8860B + season * 0x1800).toInt())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44FFFFFF }
+        canvas.drawCircle(171f, 200f, 120f, paint)
+        paint.apply { color = 0xFFFFFFFF.toInt(); textSize = 44f; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+        (film?.let { films[it].first } ?: "Better Call Saul").split(' ').chunked(2).forEachIndexed { i, words -> canvas.drawText(words.joinToString(" "), 171f, 380f + i * 50f, paint) }
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
     /** Sets a `var x by mutableStateOf(…)` that only its view model may change. */

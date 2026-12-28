@@ -35,6 +35,11 @@ object LipinIcons {
         )
     }
 
+    /** A screen with a play button. */
+    val Movies: ImageVector by lazy {
+        icon("Movies", "M5.6,5h12.8a2,2 0 0 1 2,2v10a2,2 0 0 1 -2,2H5.6a2,2 0 0 1 -2,-2V7a2,2 0 0 1 2,-2z", "M10.3,9.1v5.8l4.7,-2.9z")
+    }
+
     /** Three bars. */
     val Analytics: ImageVector by lazy { icon("Analytics", "M5.5,19.2v-5.4", "M12,19.2V4.8", "M18.5,19.2v-9.4", width = 2.6f) }
 

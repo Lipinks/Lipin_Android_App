@@ -760,7 +760,7 @@ fun LoadingCards(modifier: Modifier = Modifier, heights: List<Dp> = listOf(170.d
     }
 }
 
-private val SAVE_BAR_HEIGHT = 78.dp
+internal val SAVE_BAR_HEIGHT = 78.dp
 
 /** The page's main button, sliding up from the bottom when there's something to save. */
 @Composable

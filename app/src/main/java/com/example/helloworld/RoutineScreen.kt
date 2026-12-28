@@ -73,7 +73,7 @@ private enum class Phase { LOADING, MISSING, FAILED, READY }
 
 /** Daily entry: the day, how far it's got, the last week, and the form. */
 @Composable
-fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, onOpenWardrobe: () -> Unit) {
+fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, movies: MoviesViewModel, onOpenWardrobe: () -> Unit) {
     val date = viewModel.date
     val day = viewModel.day
     // What the sheet says this day's clothes are (after loading or saving), for the outfit queues.
@@ -185,6 +185,7 @@ fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, onOpenWa
                             holidayReason = viewModel.entry.holidayReason(games),
                             onChange = viewModel::update,
                             wardrobe = wardrobe,
+                            movies = movies,
                             onManageClothes = onOpenWardrobe,
                             modifier = Modifier.nestedScroll(collapse.connection),
                         )
@@ -396,6 +397,7 @@ fun RoutineForm(
     holidayReason: String?,
     onChange: ((DayEntry) -> DayEntry) -> Unit,
     wardrobe: WardrobeViewModel?,
+    movies: MoviesViewModel?,
     onManageClothes: () -> Unit,
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
@@ -521,11 +523,7 @@ fun RoutineForm(
                     text = entry.text(RoutineField.REMARKS),
                     onTextChange = { v -> onChange { it.withText(RoutineField.REMARKS, v) } },
                 )
-                PlainTextField(
-                    label = RoutineField.MOVIES.label,
-                    value = entry.text(RoutineField.MOVIES),
-                    onValueChange = { v -> onChange { it.withText(RoutineField.MOVIES, v) } },
-                )
+                if (movies != null) MoviesField(entry, movies, onChange)
             }
         }
     }
@@ -583,6 +581,7 @@ private fun RoutineFormPreview() {
             holidayReason = null,
             onChange = {},
             wardrobe = null,
+            movies = null,
             onManageClothes = {},
         )
     }

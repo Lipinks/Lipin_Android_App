@@ -78,6 +78,8 @@ data class DayEntry(
     val times: Map<RoutineField, LocalTime> = emptyMap(),
     val checks: Map<RoutineField, Boolean> = emptyMap(),
     val texts: Map<RoutineField, String> = emptyMap(),
+    /** Each movie's or show's page, by its [Watched.key]: the links on the Movies\Series cell. */
+    val movieLinks: Map<String, String> = emptyMap(),
 ) {
     fun time(field: RoutineField): LocalTime? = times[field]
     fun isChecked(field: RoutineField): Boolean = checks[field] == true
@@ -92,12 +94,20 @@ data class DayEntry(
     fun withText(field: RoutineField, text: String): DayEntry =
         copy(texts = texts + (field to text))
 
+    /** What you watched, one by one. */
+    val movies: List<Watched>
+        get() = MovieCell.parse(text(RoutineField.MOVIES)).map { it.copy(link = movieLinks[it.key]) }
+
+    fun withMovies(movies: List<Watched>): DayEntry = withText(RoutineField.MOVIES, MovieCell.format(movies))
+        .copy(movieLinks = movies.mapNotNull { watched -> watched.link?.let { watched.key to it } }.toMap())
+
     /** Fields whose value differs from [other]: exactly the cells that need saving. */
     fun changedFrom(other: DayEntry): List<RoutineField> = RoutineField.entries.filter { field ->
         when (field.kind) {
             FieldKind.TIME -> time(field) != other.time(field)
             FieldKind.CHECK -> isChecked(field) != other.isChecked(field)
-            FieldKind.CHOICE, FieldKind.MULTI_CHOICE, FieldKind.TEXT -> text(field) != other.text(field)
+            FieldKind.CHOICE, FieldKind.MULTI_CHOICE, FieldKind.TEXT ->
+                text(field) != other.text(field) || (field == RoutineField.MOVIES && movieLinks != other.movieLinks)
         }
     }
 
@@ -106,10 +116,12 @@ data class DayEntry(
      * sheet's latest values, with your unsaved edits still on top.
      */
     fun rebasedOn(base: DayEntry, fresh: DayEntry): DayEntry = changedFrom(base).fold(fresh) { entry, field ->
-        when (field.kind) {
-            FieldKind.TIME -> entry.withTime(field, time(field))
-            FieldKind.CHECK -> entry.withCheck(field, isChecked(field))
-            FieldKind.CHOICE, FieldKind.MULTI_CHOICE, FieldKind.TEXT -> entry.withText(field, text(field))
+        when {
+            field.kind == FieldKind.TIME -> entry.withTime(field, time(field))
+            field.kind == FieldKind.CHECK -> entry.withCheck(field, isChecked(field))
+            // A link that only the newer copy knows stays on its title.
+            field == RoutineField.MOVIES -> entry.withMovies(movies.map { it.copy(link = it.link ?: fresh.movieLinks[it.key]) })
+            else -> entry.withText(field, text(field))
         }
     }
 
