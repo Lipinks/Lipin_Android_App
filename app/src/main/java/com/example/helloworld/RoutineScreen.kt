@@ -2,6 +2,7 @@ package com.example.helloworld
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -199,10 +200,12 @@ fun DayScreen(
                             movies = movies,
                             topApps = (screenTime.state as? ScreenTimeState.Ready)?.topOn(date),
                             onManageClothes = onOpenWardrobe,
-                            onTellFamily = ready.original.time(RoutineField.OFFICE_IN)?.let { officeIn ->
-                                // Only today's, and only the time that's in the sheet.
-                                if (onTellFamily == null || date != SheetConfig.logicalDate() || viewModel.entry.time(RoutineField.OFFICE_IN) != officeIn) null
-                                else ({ onTellFamily(officeIn) })
+                            onTellFamily = viewModel.entry.time(RoutineField.OFFICE_IN)?.let { officeIn ->
+                                if (onTellFamily == null || date != SheetConfig.logicalDate()) null
+                                else ({
+                                    viewModel.onFamilyTold(date)
+                                    onTellFamily(officeIn)
+                                })
                             },
                             modifier = Modifier.nestedScroll(collapse.connection),
                         )
@@ -418,7 +421,7 @@ fun RoutineForm(
     /** The day's most used apps, or null when they aren't known. */
     topApps: List<AppTime>?,
     onManageClothes: () -> Unit,
-    /** Shows "Tell family" under Office in, or null when there's nothing to tell. */
+    /** Shows "Tell family" beside Office in, or null when there's nothing to tell. */
     onTellFamily: (() -> Unit)?,
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
@@ -482,8 +485,13 @@ fun RoutineForm(
                     modifier = Modifier.animateItem(),
                     trailing = { LeftToFill(left(RoutineField.OFFICE_IN, RoutineField.TRANSPORT_TO_OFFICE)) },
                 ) {
-                    Time(RoutineField.OFFICE_IN)
-                    if (onTellFamily != null) TellFamilyButton(onTellFamily)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Time(RoutineField.OFFICE_IN, Modifier.weight(1f))
+                        // It slides in once there's a time to tell, and away again if you clear it.
+                        AnimatedVisibility(visible = onTellFamily != null) {
+                            TellFamilyButton(onClick = { onTellFamily?.invoke() }, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
                     Choice(RoutineField.TRANSPORT_TO_OFFICE)
                 }
             }

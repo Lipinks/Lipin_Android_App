@@ -587,28 +587,35 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         compose.waitForIdle()
     }
 
-    /** The button that stays under today's Office in. */
+    /** The button to the right of today's Office in, there only once that's filled in. */
     @Test
-    fun tellFamilyLater() {
+    fun tellFamilyButton() {
         fun button() = compose.onNodeWithText("Tell family")
         assumeFalse("There's no Office in at the weekend", DayEntry.isWeekend(SampleData.today))
         open()
         // The pages can be scrolled to as well; the day's own list is inside them.
-        compose.onAllNodes(hasScrollToIndexAction() and hasAnyDescendant(hasText("Morning"))).onLast().performScrollToNode(hasText("Tell family"))
+        compose.onAllNodes(hasScrollToIndexAction() and hasAnyDescendant(hasText("Morning"))).onLast().performScrollToNode(hasText("Going to office"))
         button().assertIsDisplayed()
         shoot("23-tell-family-button")
+
+        // Nothing to tell while Office in is empty; filling it in brings the button, saved or not.
+        compose.onNodeWithContentDescription("Clear Office in").performClick()
+        compose.waitForIdle()
+        button().assertDoesNotExist()
+        shoot("23-tell-family-empty")
+        routine.put("entry", SampleData.workday)
+        compose.waitForIdle()
+        val field = compose.onNodeWithContentDescription("Office in, 9:42 AM. Tap to change").fetchSemanticsNode().boundsInRoot
+        val tile = compose.onNode(hasText("Tell family") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$tile isn't right of $field", tile.left >= field.right && tile.center.y in field.top..field.bottom)
+        assertEquals(field.height, tile.height, 2f)
         button().performClick()
+        assertEquals(SampleData.today, routine.familyToldOn)
         val opened = shadowOf(compose.activity.application).nextStartedActivity
         assertEquals(ARATTAI_APP, opened.`package`)
         assertEquals(FamilyMessage.text(FamilyMessage.DEFAULT, SampleData.workday.time(RoutineField.OFFICE_IN)!!), opened.getStringExtra(Intent.EXTRA_TEXT))
 
-        // Not for a time that isn't in the sheet yet, and not for another day.
-        routine.put("entry", SampleData.workday.withTime(RoutineField.OFFICE_IN, LocalTime.of(11, 5)))
-        compose.waitForIdle()
-        button().assertDoesNotExist()
-        routine.put("entry", SampleData.workday)
-        compose.waitForIdle()
-        button().assertExists()
+        // Not for another day.
         routine.put("date", SampleData.today.minusDays(1))
         compose.waitForIdle()
         button().assertDoesNotExist()

@@ -11,12 +11,11 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -28,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
@@ -62,13 +62,19 @@ fun openArattai(context: Context, text: String): Boolean = try {
     false
 }
 
-/** Under today's Office in once it's saved, so you can still tell them after the question is gone. */
+/** The tile to the right of today's Office in, as tall as the field it stands beside. */
 @Composable
-fun TellFamilyButton(onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, shape = TILE_SHAPE, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(10.dp))
-        Text("Tell family")
+fun TellFamilyButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilledTonalButton(
+        onClick = onClick,
+        shape = TILE_SHAPE,
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        modifier = modifier.heightIn(min = FIELD_HEIGHT),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Tell family", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
     }
 }
 

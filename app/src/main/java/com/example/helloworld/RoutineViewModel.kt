@@ -77,6 +77,14 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         reachedOffice = null
     }
 
+    /** The day "Tell family" was tapped before saving, so saving it doesn't ask the same again. */
+    internal var familyToldOn: LocalDate? = null
+        private set
+
+    fun onFamilyTold(date: LocalDate) {
+        familyToldOn = date
+    }
+
     /** The LNS change waiting for calendar access: the date, and whether it's ticked now. */
     private var pendingCalendarSync: Pair<LocalDate, Boolean>? = null
 
@@ -290,7 +298,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
                 messageChannel.send("Saved $count change${if (count == 1) "" else "s"} to your sheet ✓")
                 val officeIn = toSave.time(RoutineField.OFFICE_IN)
                 if (FamilyMessage.isNews(forDate, SheetConfig.logicalDate(), before = ready.original.time(RoutineField.OFFICE_IN), after = officeIn) &&
-                    AppSettings.familyMessage(getApplication()).isNotBlank()
+                    AppSettings.familyMessage(getApplication()).isNotBlank() && familyToldOn != forDate
                 ) {
                     reachedOffice = officeIn
                 }

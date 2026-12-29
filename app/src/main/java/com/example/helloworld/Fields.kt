@@ -84,7 +84,7 @@ import kotlinx.coroutines.launch
 private val TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 
 /** Every field is at least this tall, so ones side by side line up. */
-private val FIELD_HEIGHT = 62.dp
+internal val FIELD_HEIGHT = 62.dp
 
 private fun nowToTheMinute(): LocalTime = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
 
