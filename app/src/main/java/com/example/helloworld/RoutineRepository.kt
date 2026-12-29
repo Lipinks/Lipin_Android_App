@@ -212,7 +212,7 @@ class RoutineRepository(private val api: SheetsApi) {
                 snacksTo = timeOfValue(raw(RoutineField.SNACKS_TO)),
                 cycling = isTrueValue(raw(RoutineField.CYCLING)),
                 book = isTrueValue(raw(RoutineField.BOOK)),
-                // Happy and SE days are the ticked days of columns AB ("M") and AC ("SE").
+                // Happy and SE days are the ticked days of columns AD ("M") and AE ("SE").
                 happy = isTrueValue(raw(RoutineField.HAPPY)),
                 se = isTrueValue(raw(RoutineField.SE)),
             )
@@ -254,7 +254,7 @@ class RoutineRepository(private val api: SheetsApi) {
         return entry
     }
 
-    /** What you wore each 2026 day: Shirt (W), Pant (X), T-Shirt (AD) and Shorts (AE), for the outfit queues. One read. */
+    /** What you wore each 2026 day: Shirt (W), Pant (X), T-Shirt (Y) and Shorts (Z), for the outfit queues. One read. */
     suspend fun loadOutfitHistory(): Map<LocalDate, Worn> {
         val tab = SheetConfig.TAB_NAME
         val kinds = GarmentKind.entries
@@ -278,7 +278,7 @@ class RoutineRepository(private val api: SheetsApi) {
         }.toMap()
     }
 
-    /** The 2026 dates whose 😃 (column AB, "M") is ticked, for the widget's bar. One small read. */
+    /** The 2026 dates whose 😃 (column AD, "M") is ticked, for the widget's bar. One small read. */
     suspend fun loadHappyDates(): Set<LocalDate> {
         val tab = SheetConfig.TAB_NAME
         val happy = RoutineField.HAPPY.column
@@ -406,7 +406,7 @@ class RoutineRepository(private val api: SheetsApi) {
         /** How far down the Game column to look for its dropdown. */
         const val GAME_ROWS = 40
 
-        /** The right-most column the app reads, for example "AB". */
+        /** The right-most column the app reads, for example "AE". */
         val LAST_COLUMN: String = RoutineField.entries.maxBy { it.columnIndex }.column
 
         /** Google Sheets stores a date as the number of days since 30 December 1899. */

@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/** What a photo shows, matching its column in the sheet: Shirt (W), Pant (X), T-Shirt (AD) or Shorts (AE). */
+/** What a photo shows, matching its column in the sheet: Shirt (W), Pant (X), T-Shirt (Y) or Shorts (Z). */
 enum class GarmentKind(val field: RoutineField, val label: String, val plural: String, val emoji: String) {
     SHIRT(RoutineField.SHIRT, "Shirt", "Shirts", "👔"),
     PANT(RoutineField.PANT, "Pant", "Pants", "👖"),
@@ -44,7 +44,7 @@ data class Garment(
     fun wornIn(worn: Worn): Boolean = isLinked && kind != null && worn[kind].equals(name.trim(), ignoreCase = true)
 }
 
-/** What a day's row says you wore, by kind: Shirt (W), Pant (X), T-Shirt (AD) and Shorts (AE). */
+/** What a day's row says you wore, by kind: Shirt (W), Pant (X), T-Shirt (Y) and Shorts (Z). */
 data class Worn(private val names: Map<GarmentKind, String>) {
     constructor(vararg names: Pair<GarmentKind, String>) : this(names.toMap())
 

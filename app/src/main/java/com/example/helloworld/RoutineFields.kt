@@ -36,9 +36,8 @@ object MultiChoice {
  * in row 1. Before reading or writing, the app checks that each heading matches, so it
  * never writes into a tab whose columns are laid out differently (like "DR 2025").
  *
- * Columns M, Q, T, U and Y hold formulas and are deliberately not listed here. Happy days
- * are the TRUE days of column AB ("M"). (The old "Emoji of the day" column Z was deleted, so
- * everything from Remarks on moved one column left.)
+ * Columns M, Q, T, U and AA hold formulas and are deliberately not listed here. Happy days
+ * are the TRUE days of column AD ("M").
  */
 enum class RoutineField(
     val label: String,
@@ -60,13 +59,13 @@ enum class RoutineField(
     TRANSPORT_HOME("Transport", "S", "Transport", FieldKind.CHOICE),
     SHIRT("Shirt", "W", "Shirt", FieldKind.CHOICE),
     PANT("Pant", "X", "Pant", FieldKind.CHOICE),
+    T_SHIRT("T-Shirt", "Y", "T-Shirt", FieldKind.CHOICE),
+    SHORTS("Shorts", "Z", "Shorts", FieldKind.CHOICE),
     SLEEP("Sleep", "H", "Sleep", FieldKind.TIME),
-    REMARKS("Remarks", "Z", "Remarks (if any)", FieldKind.TEXT),
-    MOVIES("Movies / Series", "AA", "Movies\\Series", FieldKind.TEXT),
-    HAPPY("Happy day", "AB", "M", FieldKind.CHECK),
-    SE("SE day", "AC", "SE", FieldKind.CHECK),
-    T_SHIRT("T-Shirt", "AD", "T-Shirt", FieldKind.CHOICE),
-    SHORTS("Shorts", "AE", "Shorts", FieldKind.CHOICE);
+    REMARKS("Remarks", "AB", "Remarks (if any)", FieldKind.TEXT),
+    MOVIES("Movies / Series", "AC", "Movies\\Series", FieldKind.TEXT),
+    HAPPY("Happy day", "AD", "M", FieldKind.CHECK),
+    SE("SE day", "AE", "SE", FieldKind.CHECK);
 
     /** 0-based column number: A = 0, B = 1, ..., AA = 26. */
     val columnIndex: Int

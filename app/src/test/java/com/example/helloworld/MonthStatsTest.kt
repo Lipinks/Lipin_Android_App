@@ -5,7 +5,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** Happy days now come from column AB ("M") and SE days from column AC ("SE"). */
+/** Happy days now come from column AD ("M") and SE days from column AE ("SE"). */
 class MonthStatsTest {
 
     private fun day(dayOfMonth: Int, month: Int = 11, happy: Boolean = false, se: Boolean = false) = DayRecord(

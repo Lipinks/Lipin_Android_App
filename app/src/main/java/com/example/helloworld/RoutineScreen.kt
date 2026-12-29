@@ -514,7 +514,7 @@ fun RoutineForm(
         item(key = "night") {
             Section("🌙", "Night", trailing = { LeftToFill(left(RoutineField.SLEEP)) }) {
                 Time(RoutineField.SLEEP)
-                // Columns AB ("M") and AC ("SE").
+                // Columns AD ("M") and AE ("SE").
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Toggle(RoutineField.HAPPY, "😃", Modifier.weight(1f))
                     if (SheetConfig.SHOW_SE_DAY) Toggle(RoutineField.SE, "❄️", Modifier.weight(1f))

@@ -152,7 +152,7 @@ class MoviesTest {
                 )
                 method == "POST" -> JSONObject().also { sent.writes += body!! }
                 else -> {
-                    assertTrue(query.toString(), query.any { it.second.endsWith("!AA2") })
+                    assertTrue(query.toString(), query.any { it.second.endsWith("!AC2") })
                     JSONObject().put("sheets", JSONArray().put(JSONObject().put("properties", JSONObject().put("sheetId", 1214094124))
                         .put("data", JSONArray().put(JSONObject().put("rowData", JSONArray().put(JSONObject().put("values", JSONArray().put(cell))))))))
                 }
@@ -165,7 +165,7 @@ class MoviesTest {
     private fun Sent.moviesCell(): JSONObject {
         val update = writes.last().getJSONArray("requests").getJSONObject(0).getJSONObject("updateCells")
         val range = update.getJSONObject("range")
-        assertEquals(listOf(1, 2, 26, 27), listOf("startRowIndex", "endRowIndex", "startColumnIndex", "endColumnIndex").map { range.getInt(it) })
+        assertEquals(listOf(1, 2, 28, 29), listOf("startRowIndex", "endRowIndex", "startColumnIndex", "endColumnIndex").map { range.getInt(it) })
         return update.getJSONArray("rows").getJSONObject(0).getJSONArray("values").getJSONObject(0)
     }
 
@@ -184,7 +184,7 @@ class MoviesTest {
     fun removingEveryMovieEmptiesTheCell() {
         val sent = save(JSONObject().put("formattedValue", "Up"), DayEntry(), listOf(RoutineField.MOVIES, RoutineField.REMARKS))
         assertEquals(2, sent.writes.size)
-        assertEquals("AA", RoutineField.MOVIES.column)
+        assertEquals("AC", RoutineField.MOVIES.column)
         assertFalse(sent.writes.first().toString().contains("AA2"))
         assertEquals("{}", sent.moviesCell().toString())
     }

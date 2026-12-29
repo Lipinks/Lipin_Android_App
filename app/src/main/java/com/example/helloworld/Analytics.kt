@@ -21,9 +21,9 @@ data class DayRecord(
     val snacksTo: LocalTime?,
     val cycling: Boolean,
     val book: Boolean,
-    /** Column AB ("M") is ticked. */
+    /** Column AD ("M") is ticked. */
     val happy: Boolean,
-    /** Column AC ("SE") is ticked. */
+    /** Column AE ("SE") is ticked. */
     val se: Boolean,
 )
 
@@ -125,7 +125,7 @@ class MonthStats(val month: YearMonth, records: List<DayRecord>, today: LocalDat
     val officeOut: List<ChartPoint> = points { it.officeOut?.let(::minutesOfDay) }
 
     /**
-     * Hours slept, like column Y of your sheet: this morning's wake-up minus last night's
+     * Hours slept, like column AA of your sheet: this morning's wake-up minus last night's
      * bedtime (the Sleep time in the day before's row).
      */
     val sleepHours: List<ChartPoint> = days.mapNotNull { day ->

@@ -51,7 +51,7 @@ object SheetConfig {
     }
 
     /**
-     * Whether Daily entry shows the SE day tick (column AC). Hidden for now; set this to true to
+     * Whether Daily entry shows the SE day tick (column AE). Hidden for now; set this to true to
      * bring it back. The sheet's column and its analytics stay as they are either way.
      */
     const val SHOW_SE_DAY = false
