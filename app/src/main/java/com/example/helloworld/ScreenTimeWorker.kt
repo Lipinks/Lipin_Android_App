@@ -17,7 +17,7 @@ import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * Saves each finished day's top apps to the sheet, soon after midnight. Android can hold
+ * Keeps each finished day's screen time and saves its top apps to the sheet, soon after midnight. Android can hold
  * background work back while the phone sleeps, so every run saves all the days that are still
  * missing, not only yesterday. A run with nothing to save doesn't go online.
  */
@@ -25,16 +25,15 @@ class ScreenTimeWorker(context: Context, params: WorkerParameters) : CoroutineWo
 
     override suspend fun doWork(): Result {
         val context = applicationContext
-        val log = UsageLog(context)
-        if (!log.allowed) return Result.success()
+        if (!UsageLog(context).allowed) return Result.success()
         try {
             val today = LocalDate.now()
-            val events = log.events(today.minusDays(ScreenTime.LOG_DAYS))
-            val days = ScreenTime.daysToSave(today, AppSettings.screenTimeSavedUntil(context), log.firstWholeDay(events) ?: today)
+            val record = ScreenTimeStore(context).catchUp()
+            val days = ScreenTime.daysToSave(record.days.keys, today, AppSettings.screenTimeSavedUntil(context))
             if (days.isEmpty()) return Result.success()
 
             val token = GoogleAuth(context).accessToken() ?: throw SignInNeededException()
-            val cells = days.associateWith { ScreenTime.cell(log.topApps(events, it)) }.filterValues { it.isNotEmpty() }
+            val cells = days.associateWith { ScreenTime.cell(record.top(listOf(it), ScreenTime.TOP)) }.filterValues { it.isNotEmpty() }
             RoutineRepository(SheetsApi(token)).saveTopApps(cells)
             AppSettings.setScreenTimeSaved(context, until = days.last())
             return Result.success()

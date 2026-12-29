@@ -45,20 +45,64 @@ class ScreenTimeTest {
         assertEquals(mapOf("game" to 10L, "chat" to 30L), ScreenTime.onScreen(events, 0, 100))
     }
 
+    private fun december(vararg days: Int) = days.map { LocalDate.of(2026, 12, it) }
+
     @Test
-    fun savesOnlyFinishedDaysThatAreWholeAndNotSavedYet() {
+    fun savesTheFinishedDaysThatAreNotInTheSheetYet() {
         val today = LocalDate.of(2026, 12, 29)
-        val first = LocalDate.of(2026, 12, 21)
-        assertEquals((21..28).map { LocalDate.of(2026, 12, it) }, ScreenTime.daysToSave(today, null, first))
-        assertEquals(listOf(today.minusDays(1)), ScreenTime.daysToSave(today, LocalDate.of(2026, 12, 27), first))
-        assertEquals(emptyList<LocalDate>(), ScreenTime.daysToSave(today, LocalDate.of(2026, 12, 28), first))
-        // The phone was away so long that the log starts after the last saved day.
-        assertEquals(first, ScreenTime.daysToSave(today, LocalDate.of(2026, 12, 1), first).first())
+        val known = december(29, 21, 22, 27, 28).toSet()
+        assertEquals(december(21, 22, 27, 28), ScreenTime.daysToSave(known, today, null))
+        assertEquals(december(28), ScreenTime.daysToSave(known, today, LocalDate.of(2026, 12, 27)))
+        assertEquals(emptyList<LocalDate>(), ScreenTime.daysToSave(known, today, LocalDate.of(2026, 12, 28)))
         // The tab ends on 31 December.
-        assertEquals(
-            listOf(LocalDate.of(2026, 12, 31)),
-            ScreenTime.daysToSave(LocalDate.of(2027, 1, 3), LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 25)),
-        )
+        val overNewYear = (0L..4L).map { LocalDate.of(2026, 12, 30).plusDays(it) }.toSet()
+        assertEquals(december(31), ScreenTime.daysToSave(overNewYear, LocalDate.of(2027, 1, 3), LocalDate.of(2026, 12, 30)))
+    }
+
+    private val names = mapOf("chat" to "WhatsApp", "game" to "Free Fire", "web" to "Chrome", "mail" to "Gmail")
+    private val record = ScreenTimeRecord(
+        mapOf(
+            LocalDate.of(2026, 12, 21) to mapOf("chat" to 5280, "web" to 50),
+            LocalDate.of(2026, 12, 23) to mapOf("game" to 2280, "chat" to 90, "web" to 50),
+            LocalDate.of(2026, 12, 27) to mapOf("game" to 1800, "mail" to 59),
+            LocalDate.of(2026, 12, 28) to mapOf("web" to 4620, "gone" to 60),
+            LocalDate.of(2026, 12, 29) to emptyMap(),
+        ),
+        names,
+    )
+
+    @Test
+    fun aWeekAddsUpEveryDayNotOnlyTheTopThree() {
+        val state = ScreenTimeState.Ready(record, today = LocalDate.of(2026, 12, 29))
+        // Chrome is under a minute on each day, but not over the week. Gmail stays under one.
+        assertEquals(listOf(AppTime("WhatsApp", 89), AppTime("Free Fire", 68), AppTime("Chrome", 1)), state.topOfWeek(1))
+        // An app that has no name any more goes by its package.
+        assertEquals(listOf(AppTime("Chrome", 77), AppTime("gone", 1)), state.topOfWeek(0))
+        assertEquals(1, state.earlierWeeks)
+        assertEquals("21–27 Dec", formatRun(state.week(1)))
+        assertEquals("28 Dec – 3 Jan", formatRun(state.week(0)))
+    }
+
+    @Test
+    fun aDayIsUnknownOrEmptyOrHasItsApps() {
+        val state = ScreenTimeState.Ready(record, today = LocalDate.of(2026, 12, 29))
+        assertEquals(null, state.topOn(LocalDate.of(2026, 12, 20)))
+        assertEquals(emptyList<AppTime>(), state.topOn(LocalDate.of(2026, 12, 29)))
+        assertEquals(listOf(AppTime("Free Fire", 38), AppTime("WhatsApp", 1)), state.topOn(LocalDate.of(2026, 12, 23)))
+        assertEquals(0, ScreenTimeState.Ready(ScreenTimeRecord(), LocalDate.of(2026, 12, 29)).earlierWeeks)
+    }
+
+    @Test
+    fun aWeekStartsOnMonday() {
+        val week = DayRun(LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 27))
+        assertEquals(week, ScreenTime.weekOf(LocalDate.of(2026, 12, 21)))
+        assertEquals(week, ScreenTime.weekOf(LocalDate.of(2026, 12, 27)))
+        assertEquals(7, week.dates.size)
+    }
+
+    @Test
+    fun whatIsKeptOnThePhoneReadsBackTheSame() {
+        assertEquals(record, ScreenTimeJson.decode(ScreenTimeJson.encode(record)))
     }
 
     @Test

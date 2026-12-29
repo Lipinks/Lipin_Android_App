@@ -99,6 +99,7 @@ abstract class ScreensTest(private val theme: String) {
     protected lateinit var tasks: TaskViewModel
     protected lateinit var wardrobe: WardrobeViewModel
     protected lateinit var movies: MoviesViewModel
+    protected lateinit var screenTime: ScreenTimeViewModel
 
     @Before
     fun fillWithSampleData() {
@@ -115,8 +116,8 @@ abstract class ScreensTest(private val theme: String) {
         models[AnalyticsViewModel::class.java].apply {
             holdLoading("job")
             put("state", AnalyticsState.Ready(SampleData.records))
-            readScreenTime = { SampleData.screenTime }
         }
+        screenTime = models[ScreenTimeViewModel::class.java].apply { read = { SampleData.screenTime } }
         expenses = models[ExpenseViewModel::class.java].apply {
             holdLoading("loadJob")
             put("state", ExpenseState.Ready(SampleData.expenses))
@@ -241,26 +242,59 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         repeat(4) { scroll(); shoot("05-analytics-${it + 2}") }
     }
 
-    /** Asks for "Usage access" first, then lists the apps; other months don't show today's. */
+    /** Asks for "Usage access" first, then lists a week's apps, with arrows to the weeks before. */
     @Test
-    fun topAppsToday() {
-        val analytics = ViewModelProvider(compose.activity)[AnalyticsViewModel::class.java]
-        analytics.readScreenTime = { ScreenTimeState.NotAllowed }
+    fun topAppsOfAWeek() {
+        screenTime.read = { ScreenTimeState.NotAllowed }
         open()
         tap("Analytics")
-        until { analytics.screenTime != null }
+        until { screenTime.state != null }
         compose.onNodeWithText("Allow").performScrollTo().assertIsDisplayed()
         shoot("21-top-apps-ask")
-        analytics.put("screenTime", SampleData.screenTime)
+
+        screenTime.put("state", SampleData.screenTime)
         compose.waitForIdle()
-        compose.onNodeWithText("Free Fire", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("58m", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("This week").assertIsDisplayed()
+        compose.onNodeWithText("Maps", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Next week").assertIsNotEnabled()
         shoot("21-top-apps")
-        analytics.put("screenTime", ScreenTimeState.Ready(emptyList(), problem = "No internet connection."))
-        shoot("21-top-apps-empty")
-        analytics.selectMonth(java.time.YearMonth.of(2026, 6))
+        val earlier = SampleData.screenTime.earlierWeeks
+        repeat(earlier) { compose.onNodeWithContentDescription("Previous week").assertIsEnabled().performClick() }
+        compose.onNodeWithContentDescription("Previous week").assertIsNotEnabled()
+        compose.onNodeWithText(formatRun(SampleData.screenTime.week(earlier))).assertIsDisplayed()
+        shoot("21-top-apps-earlier")
+        compose.onNodeWithContentDescription("Next week").performClick()
+        assertEquals(earlier - 1, screenTime.weeksBack)
+        // Another month's charts keep the same week.
+        ViewModelProvider(compose.activity)[AnalyticsViewModel::class.java].selectMonth(java.time.YearMonth.of(2026, 6))
         compose.waitForIdle()
-        compose.onAllNodesWithText("Top apps today").assertCountEquals(0)
+        compose.onNodeWithText("Top apps").assertIsDisplayed()
+
+        screenTime.put("state", ScreenTimeState.Ready(ScreenTimeRecord(), SampleData.today, problem = "No internet connection."))
+        shoot("21-top-apps-empty")
+    }
+
+    /** The last card of Daily entry follows the day that's open, and is left out when there's nothing about that day. */
+    @Test
+    fun topAppsOfTheOpenDay() {
+        open()
+        until { screenTime.state != null }
+        val form = compose.onAllNodes(hasScrollToIndexAction())[1]
+        form.performScrollToNode(hasText("Top apps"))
+        repeat(2) { scroll() }
+        compose.onNodeWithText(SampleData.today.format(SHORT_DAY)).assertIsDisplayed()
+        compose.onNodeWithText("Free Fire", substring = true).assertIsDisplayed()
+        shoot("22-day-top-apps")
+        val before = SampleData.today.minusDays(3)
+        routine.put("date", before)
+        compose.waitForIdle()
+        compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Top apps"))
+        compose.onNodeWithText(before.format(SHORT_DAY)).assertExists()
+        routine.put("date", SampleData.today.minusDays(40))
+        compose.waitForIdle()
+        repeat(6) { scroll() }
+        compose.onNodeWithText("Remarks", substring = true).assertExists()
+        compose.onAllNodesWithText("Top apps").assertCountEquals(0)
     }
 
     @Test
@@ -270,6 +304,9 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         val analytics = ViewModelProvider(compose.activity)[AnalyticsViewModel::class.java]
         val month = java.time.YearMonth.of(2026, 6)
         analytics.selectMonth(month)
+        compose.waitForIdle()
+        // Under the top apps, which can push it off a small screen.
+        compose.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToNode(hasText("Wake-up time"))
         compose.waitForIdle()
         compose.onNodeWithText("Wake-up time").performTouchInput { swipeRight(startX = 0f, endX = width * 3f, durationMillis = 200) }
         compose.waitForIdle()

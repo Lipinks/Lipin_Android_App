@@ -28,6 +28,7 @@ data class DayRecord(
 /** Days in a row, [start] to [end] inclusive. */
 data class DayRun(val start: LocalDate, val end: LocalDate) {
     val days: Int get() = (ChronoUnit.DAYS.between(start, end) + 1).toInt()
+    val dates: List<LocalDate> get() = (0L until days).map(start::plusDays)
 }
 
 /**
@@ -205,6 +206,9 @@ fun formatAxisClock(minutes: Int): String {
 /** Short label for a duration axis: 420 → "7h", 450 → "7h30". */
 fun formatHoursAxis(minutes: Int): String =
     if (minutes % 60 == 0) "${minutes / 60}h" else "${minutes / 60}h${"%02d".format(minutes % 60)}"
+
+/** "Mon, 28 Dec" */
+val SHORT_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
 
 private val RUN_DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 

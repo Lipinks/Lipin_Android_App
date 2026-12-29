@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -163,6 +164,7 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     val taskViewModel = viewModel<TaskViewModel>()
     val wardrobe = viewModel<WardrobeViewModel>()
     val movies = viewModel<MoviesViewModel>()
+    val screenTime = viewModel<ScreenTimeViewModel>()
     val pager = rememberPagerState { Page.entries.size }
     val scope = rememberCoroutineScope()
     val currentPage = Page.at(pager.currentPage)
@@ -202,11 +204,20 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     LaunchedEffect(pager.settledPage) {
         val page = Page.at(pager.settledPage)
         when (page.module) {
-            Module.ROUTINES -> if (page.isAnalytics) analyticsViewModel.reload()
+            Module.ROUTINES -> {
+                if (page.isAnalytics) analyticsViewModel.reload()
+                screenTime.load()
+            }
             Module.EXPENSES -> if (loadedModule != Module.EXPENSES) expenseViewModel.reload()
             Module.TASKS -> if (loadedModule != Module.TASKS) taskViewModel.reload()
         }
         loadedModule = page.module
+    }
+
+    // Coming back to Lipin, maybe from allowing Usage access, shows the latest screen time.
+    LifecycleResumeEffect(screenTime) {
+        screenTime.load()
+        onPauseOrDispose {}
     }
 
     // Movies reads the sheet each time it's opened, so today's entry shows up.
@@ -237,8 +248,8 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) { index ->
                     when (Page.entries[index]) {
-                        Page.DAILY_ENTRY -> DayScreen(dayViewModel, wardrobe, movies, onOpenWardrobe = { showingWardrobe = true })
-                        Page.ROUTINE_ANALYTICS -> AnalyticsScreen(analyticsViewModel)
+                        Page.DAILY_ENTRY -> DayScreen(dayViewModel, wardrobe, movies, screenTime, onOpenWardrobe = { showingWardrobe = true })
+                        Page.ROUTINE_ANALYTICS -> AnalyticsScreen(analyticsViewModel, screenTime)
                         Page.EXPENSE_ENTRIES -> ExpensesScreen(expenseViewModel, ExpenseView.ENTRIES)
                         Page.EXPENSE_ANALYTICS -> ExpensesScreen(expenseViewModel, ExpenseView.ANALYTICS)
                         Page.TASK_DAY -> TasksScreen(taskViewModel, TaskView.DAY)

@@ -73,7 +73,13 @@ private enum class Phase { LOADING, MISSING, FAILED, READY }
 
 /** Daily entry: the day, how far it's got, the last week, and the form. */
 @Composable
-fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, movies: MoviesViewModel, onOpenWardrobe: () -> Unit) {
+fun DayScreen(
+    viewModel: RoutineViewModel,
+    wardrobe: WardrobeViewModel,
+    movies: MoviesViewModel,
+    screenTime: ScreenTimeViewModel,
+    onOpenWardrobe: () -> Unit,
+) {
     val date = viewModel.date
     val day = viewModel.day
     // What the sheet says this day's clothes are (after loading or saving), for the outfit queues.
@@ -112,7 +118,10 @@ fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, movies: 
                 onPickDate = { pickingDate = true },
                 onPrevious = { guarded(viewModel::showPreviousDay) },
                 onNext = { guarded(viewModel::showNextDay) },
-                onRefresh = { guarded(viewModel::refresh) },
+                onRefresh = {
+                    guarded(viewModel::refresh)
+                    screenTime.load()
+                },
             ) {
                 Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     EntryBar(progress?.filled ?: 0, progress?.total ?: tracked.size, Modifier.weight(1f))
@@ -186,6 +195,7 @@ fun DayScreen(viewModel: RoutineViewModel, wardrobe: WardrobeViewModel, movies: 
                             onChange = viewModel::update,
                             wardrobe = wardrobe,
                             movies = movies,
+                            topApps = (screenTime.state as? ScreenTimeState.Ready)?.topOn(date),
                             onManageClothes = onOpenWardrobe,
                             modifier = Modifier.nestedScroll(collapse.connection),
                         )
@@ -398,6 +408,8 @@ fun RoutineForm(
     onChange: ((DayEntry) -> DayEntry) -> Unit,
     wardrobe: WardrobeViewModel?,
     movies: MoviesViewModel?,
+    /** The day's most used apps, or null when they aren't known. */
+    topApps: List<AppTime>?,
     onManageClothes: () -> Unit,
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
@@ -528,6 +540,7 @@ fun RoutineForm(
                 if (movies != null) MoviesField(entry, movies, onChange)
             }
         }
+        if (topApps != null) item(key = "top apps") { DayTopApps(date, topApps) }
     }
 }
 
@@ -584,6 +597,7 @@ private fun RoutineFormPreview() {
             onChange = {},
             wardrobe = null,
             movies = null,
+            topApps = listOf(AppTime("Chrome", 72), AppTime("YouTube", 40)),
             onManageClothes = {},
         )
     }

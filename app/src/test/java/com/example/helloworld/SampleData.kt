@@ -52,10 +52,14 @@ object SampleData {
         .withText(RoutineField.GAME, "Festival")
         .withText(RoutineField.T_SHIRT, "Mustard")
 
-    val screenTime = ScreenTimeState.Ready(
-        listOf(AppTime("Microsoft Outlook", 72), AppTime("Free Fire", 58), AppTime("Chrome", 19)),
-        savedUntil = today.minusDays(1),
-    )
+    /** This week and the last two, with one more app than fits in a week's list. */
+    val screenTime: ScreenTimeState.Ready = run {
+        val names = listOf("Microsoft Outlook", "Free Fire", "Chrome", "WhatsApp", "YouTube", "Maps")
+        val days = (0L..15L).associate { ago ->
+            today.minusDays(ago) to names.withIndex().associate { (i, name) -> name to (72 - i * 13 + (ago * 7 % 5).toInt() * (i - 2)) * 60 }
+        }
+        ScreenTimeState.Ready(ScreenTimeRecord(days, names.associateWith { it }), today, savedUntil = today.minusDays(1))
+    }
 
     /** The last 7 days and today, three of them with something missing. */
     val recentDays: List<DayProgress> = (7L downTo 0L).map { ago ->

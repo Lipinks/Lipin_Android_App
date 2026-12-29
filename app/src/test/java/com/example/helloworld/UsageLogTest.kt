@@ -50,15 +50,15 @@ class UsageLogTest {
         }
     }
 
-    private fun visit(name: String, fromMinute: Long, minutes: Long) {
-        val start = yesterday.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private fun visit(name: String, fromMinute: Long, minutes: Long, day: LocalDate = yesterday) {
+        val start = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val log = shadowOf(app.getSystemService(UsageStatsManager::class.java))
         log.addEvent(name, start + fromMinute * 60_000, UsageEvents.Event.ACTIVITY_RESUMED)
         log.addEvent(name, start + (fromMinute + minutes) * 60_000, UsageEvents.Event.ACTIVITY_PAUSED)
     }
 
     @Test
-    fun theThreeLongestAppsWithoutTheHomeScreenOrPopUps() {
+    fun theTimeOfEachAppWithoutTheHomeScreenOrPopUps() {
         install("home", "One UI Home", Intent.CATEGORY_HOME)
         install("popup", "Permission controller", null)
         listOf("chrome" to "Chrome", "game" to "Free Fire", "chat" to "WhatsApp", "mail" to "Gmail")
@@ -73,8 +73,37 @@ class UsageLogTest {
 
         val log = UsageLog(app)
         val events = log.events(yesterday.minusDays(1))
-        assertEquals(listOf(AppTime("Chrome", 72), AppTime("Free Fire", 58), AppTime("WhatsApp", 30)), log.topApps(events, yesterday))
+        assertEquals(mapOf("chrome" to 72 * 60, "game" to 58 * 60, "chat" to 30 * 60, "mail" to 10 * 60), log.timePerApp(events, yesterday))
+        assertEquals("Free Fire", log.name("game"))
         assertEquals(LocalDate.now(), log.firstWholeDay(events))
+    }
+
+    @Test
+    fun keepsFinishedDaysAfterAndroidForgetsThem() {
+        val today = LocalDate.now()
+        install("chat", "WhatsApp", Intent.CATEGORY_LAUNCHER)
+        visit("chat", 700, 5, today.minusDays(4)) // the log starts in the middle of this day
+        visit("chat", 60, 30, today.minusDays(3))
+        visit("chat", 60, 20, today.minusDays(1))
+        val first = ScreenTimeStore(app).catchUp()
+        assertEquals(
+            mapOf(today.minusDays(3) to mapOf("chat" to 1800), today.minusDays(2) to emptyMap(), today.minusDays(1) to mapOf("chat" to 1200), today to emptyMap()),
+            first.days,
+        )
+        assertEquals(mapOf("chat" to "WhatsApp"), first.names)
+
+        // Android has forgotten everything and the app is gone, but Lipin still knows.
+        app.packageManager.let { shadowOf(it).deletePackage("chat") }
+        shadowOf(app.getSystemService(UsageStatsManager::class.java)).let { it.javaClass.getMethod("reset").apply { isAccessible = true }.invoke(null) }
+        assertEquals(first, ScreenTimeStore(app).catchUp())
+    }
+
+    @Test
+    fun anUnreadableFileIsPutAsideNotOverwritten() {
+        val file = java.io.File(app.filesDir, "screen_time.json")
+        file.writeText("{half")
+        ScreenTimeStore(app).catchUp()
+        assertEquals("{half", java.io.File(app.filesDir, "screen_time.json.unreadable").readText())
     }
 
     @Test
