@@ -188,13 +188,12 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     val familyMessage = AppSettings.familyMessage(context)
     val tellFamily: (LocalTime) -> Unit = remember(familyMessage) {
         { time ->
-            if (!openArattai(context, FamilyMessage.text(familyMessage, time))) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
+            if (!tellFamilyGroup(context, FamilyMessage.text(familyMessage, time))) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
         }
     }
     val shareLocation: () -> Unit = remember {
         {
-            val group = FamilyGroup.link(AppSettings.familyGroupLink(context))
-            if (!openFamilyGroup(context, group)) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
+            if (!openFamilyGroup(context)) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
         }
     }
     dayViewModel.reachedOffice?.let { time ->

@@ -160,8 +160,8 @@ private fun FamilyCard() {
             Text("That isn't an Arattai link.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         Note(
-            "📍 beside Office in and Office out opens this group. There, tap + → Location → Share live location. " +
-                "Without a link it opens Arattai's chats."
+            "📍 and Tell family open this group. Your message is copied, ready to paste there. " +
+                "Without a link you pick the group yourself."
         )
     }
 }

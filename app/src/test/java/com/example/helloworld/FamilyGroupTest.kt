@@ -1,6 +1,7 @@
 package com.example.helloworld
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,10 +12,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -59,7 +62,8 @@ class FamilyGroupTest {
     fun opensTheGroup() {
         installChats()
         installLinks()
-        assertTrue(openFamilyGroup(app, link))
+        AppSettings.setFamilyGroupLink(app, link)
+        assertTrue(openFamilyGroup(app))
         val opened = shadowOf(app).nextStartedActivity
         assertEquals(ARATTAI_APP, opened.`package`)
         assertEquals(link, opened.dataString)
@@ -69,15 +73,62 @@ class FamilyGroupTest {
     @Test
     fun withoutALinkOrIfItWontOpenYouGetTheChats() {
         installChats()
-        listOf(null, link).forEach {
-            assertTrue(openFamilyGroup(app, it))
+        listOf("", "Family", link).forEach {
+            AppSettings.setFamilyGroupLink(app, it)
+            assertTrue(openFamilyGroup(app))
             assertEquals("$ARATTAI_APP.Home", shadowOf(app).nextStartedActivity.component?.className)
         }
     }
 
     @Test
     fun withoutArattaiNothingOpens() {
-        assertFalse(openFamilyGroup(app, link))
+        AppSettings.setFamilyGroupLink(app, link)
+        assertFalse(openFamilyGroup(app))
+        assertFalse(tellFamilyGroup(app, "Reached"))
         assertNull(shadowOf(app).nextStartedActivity)
+        assertNull(copied())
+    }
+
+    private fun copied(): String? = app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
+
+    private fun installSharing() = install(
+        "Share",
+        IntentFilter(Intent.ACTION_SEND).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addDataType("text/plain")
+        },
+    )
+
+    @Test
+    fun yourMessageIsCopiedForTheGroup() {
+        installLinks()
+        installSharing()
+        AppSettings.setFamilyGroupLink(app, link)
+        assertTrue(tellFamilyGroup(app, "Reached office, 9:42 AM 👍"))
+        assertEquals(link, shadowOf(app).nextStartedActivity.dataString)
+        assertNull(shadowOf(app).nextStartedActivity)
+        assertEquals("Reached office, 9:42 AM 👍", copied())
+        assertEquals(FamilyGroup.COPIED, ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun withoutALinkOrIfItWontOpenTheMessageIsReadyOnTheSharePage() {
+        installSharing()
+        listOf("", link).forEach {
+            AppSettings.setFamilyGroupLink(app, it)
+            assertTrue(tellFamilyGroup(app, "Reached"))
+            assertEquals("Reached", shadowOf(app).nextStartedActivity.getStringExtra(Intent.EXTRA_TEXT))
+            assertNull(copied()) // what you had copied is left alone
+        }
+    }
+
+    @Test
+    fun theNotificationOpensTheGroupToo() {
+        installLinks()
+        AppSettings.setFamilyGroupLink(app, link)
+        val tapped = Intent(app, TellFamilyActivity::class.java).putExtra("time", "09:42")
+        val screen = Robolectric.buildActivity(TellFamilyActivity::class.java, tapped).create().get()
+        assertEquals(link, shadowOf(screen).nextStartedActivity.dataString)
+        assertEquals("Reached office, 9:42 AM 👍", copied())
     }
 }

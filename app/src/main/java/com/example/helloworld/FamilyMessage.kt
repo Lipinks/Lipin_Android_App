@@ -44,7 +44,7 @@ import java.time.LocalTime
 /** The Arattai app. */
 const val ARATTAI_APP = "com.aratai.chat"
 
-/** The message to your family group when you reach the office. You pick the group and send it in Arattai yourself. */
+/** The message to your family group when you reach the office. You send it in Arattai yourself. */
 object FamilyMessage {
     /** Stands for the time in the message you write in Others. */
     const val TIME = "{time}"
@@ -167,7 +167,7 @@ object FamilyNotification {
     fun open(activity: Activity, intent: Intent) {
         activity.getSystemService(NotificationManager::class.java).cancel(ID)
         val time = intent.getStringExtra(TIME)?.let(LocalTime::parse) ?: return
-        if (!openArattai(activity, FamilyMessage.text(AppSettings.familyMessage(activity), time))) {
+        if (!tellFamilyGroup(activity, FamilyMessage.text(AppSettings.familyMessage(activity), time))) {
             Toast.makeText(activity, FamilyMessage.NOT_INSTALLED, Toast.LENGTH_LONG).show()
         }
     }
