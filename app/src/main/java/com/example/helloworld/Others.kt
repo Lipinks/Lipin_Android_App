@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
@@ -111,11 +113,12 @@ private fun GroupTitle(text: String) = Text(
     modifier = Modifier.padding(start = 4.dp, top = 10.dp),
 )
 
-/** The message for your family, saved as you type. */
+/** The message for your family and where their group is, saved as you type. */
 @Composable
 private fun FamilyCard() {
     val context = LocalContext.current
     var message by remember { mutableStateOf(AppSettings.familyMessage(context)) }
+    var link by remember { mutableStateOf(AppSettings.familyGroupLink(context)) }
     var canNotify by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
         canNotify = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
@@ -142,6 +145,24 @@ private fun FamilyCard() {
                 },
             ) { Text("Allow notifications") }
         }
+        LabelledTextField(
+            label = "Family group's invite link",
+            value = link,
+            onValueChange = {
+                link = it
+                AppSettings.setFamilyGroupLink(context, it)
+            },
+            placeholder = "https://aratt.ai/…",
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
+        if (link.isNotBlank() && FamilyGroup.link(link) == null) {
+            Text("That isn't an Arattai link.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        Note(
+            "📍 beside Office in and Office out opens this group. There, tap + → Location → Share live location. " +
+                "Without a link it opens Arattai's chats."
+        )
     }
 }
 

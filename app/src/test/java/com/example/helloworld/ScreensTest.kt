@@ -571,6 +571,14 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         // In your own words, from Others. Arattai isn't on this phone, so Lipin says so.
         writeFamilyMessage("Reached at {time}")
         shoot("23-family-message")
+        val link = compose.onNodeWithContentDescription("Family group's invite link").performScrollTo()
+        link.performTextReplacement("Family")
+        compose.onNodeWithText("That isn't an Arattai link.").performScrollTo().assertIsDisplayed()
+        shoot("24-family-link")
+        link.performTextReplacement("https://aratt.ai/join/AbC")
+        compose.waitForIdle()
+        compose.onNodeWithText("That isn't an Arattai link.").assertDoesNotExist()
+        assertEquals("https://aratt.ai/join/AbC", AppSettings.familyGroupLink(compose.activity))
         shadowOf(compose.activity.application).checkActivities(true)
         routine.put("reachedOffice", LocalTime.of(9, 42))
         compose.waitForIdle()
@@ -598,17 +606,22 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         button().assertIsDisplayed()
         shoot("23-tell-family-button")
 
-        // Nothing to tell while Office in is empty; filling it in brings the button, saved or not.
+        // Until Office in is filled the same button shares your location.
+        fun tile(label: String) = compose.onNode(hasText(label) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        val told = tile("Tell family")
         compose.onNodeWithContentDescription("Clear Office in").performClick()
         compose.waitForIdle()
         button().assertDoesNotExist()
+        assertEquals(told, tile("Share location"))
         shoot("23-tell-family-empty")
+        compose.onNodeWithText("Share location").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(FamilyMessage.NOT_INSTALLED).assertIsDisplayed() // Arattai isn't on this phone
         routine.put("entry", SampleData.workday)
         compose.waitForIdle()
         val field = compose.onNodeWithContentDescription("Office in, 9:42 AM. Tap to change").fetchSemanticsNode().boundsInRoot
-        val tile = compose.onNode(hasText("Tell family") and hasClickAction()).fetchSemanticsNode().boundsInRoot
-        assertTrue("$tile isn't right of $field", tile.left >= field.right && tile.center.y in field.top..field.bottom)
-        assertEquals(field.height, tile.height, 2f)
+        assertTrue("$told isn't right of $field", told.left >= field.right && told.center.y in field.top..field.bottom)
+        assertEquals(field.height, told.height, 2f)
         button().performClick()
         assertEquals(SampleData.today, routine.familyToldOn)
         val opened = shadowOf(compose.activity.application).nextStartedActivity
@@ -626,6 +639,31 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         button().assertDoesNotExist()
+    }
+
+    /** On the way home: beside today's Office out, once that's filled in. */
+    @Test
+    fun shareLocationOnTheWayHome() {
+        assumeFalse("There's no Office out at the weekend", DayEntry.isWeekend(SampleData.today))
+        val location = hasText("Share location") and hasClickAction()
+        val left = SampleData.workday.withTime(RoutineField.OFFICE_OUT, LocalTime.of(19, 40))
+        open()
+        routine.put("entry", SampleData.workday.withTime(RoutineField.OFFICE_OUT, null))
+        compose.waitForIdle()
+        compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Leaving office"))
+        compose.onNode(location).assertDoesNotExist()
+        routine.put("entry", left)
+        compose.waitForIdle()
+        compose.onNode(location).assertIsDisplayed()
+        val field = compose.onNodeWithContentDescription("Office out, 7:40 PM. Tap to change").fetchSemanticsNode().boundsInRoot
+        val tile = compose.onNode(location).fetchSemanticsNode().boundsInRoot
+        assertTrue("$tile isn't right of $field", tile.left >= field.right && tile.center.y in field.top..field.bottom)
+        shoot("24-share-location-home")
+
+        // Not on another day.
+        routine.put("date", SampleData.today.minusDays(1))
+        compose.waitForIdle()
+        compose.onNode(location).assertDoesNotExist()
     }
 
     @Test

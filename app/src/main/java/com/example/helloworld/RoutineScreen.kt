@@ -82,6 +82,8 @@ fun DayScreen(
     onOpenWardrobe: () -> Unit,
     /** Opens Arattai with your message for the family group, or null when you've turned that off. */
     onTellFamily: ((LocalTime) -> Unit)?,
+    /** Opens your family group in Arattai, to share your live location there. */
+    onShareLocation: () -> Unit,
 ) {
     val date = viewModel.date
     val day = viewModel.day
@@ -207,6 +209,7 @@ fun DayScreen(
                                     onTellFamily(officeIn)
                                 })
                             },
+                            onShareLocation = onShareLocation.takeIf { date == SheetConfig.logicalDate() },
                             modifier = Modifier.nestedScroll(collapse.connection),
                         )
                     }
@@ -423,6 +426,8 @@ fun RoutineForm(
     onManageClothes: () -> Unit,
     /** Shows "Tell family" beside Office in, or null when there's nothing to tell. */
     onTellFamily: (() -> Unit)?,
+    /** Shows "Share location" beside Office in before it's filled and Office out after, or null on any day but today. */
+    onShareLocation: (() -> Unit)?,
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
 ) {
@@ -487,10 +492,10 @@ fun RoutineForm(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Time(RoutineField.OFFICE_IN, Modifier.weight(1f))
-                        // It slides in once there's a time to tell, and away again if you clear it.
-                        AnimatedVisibility(visible = onTellFamily != null) {
-                            TellFamilyButton(onClick = { onTellFamily?.invoke() }, modifier = Modifier.padding(start = 8.dp))
-                        }
+                        // One button that stays put: your location on the way, then the news that you've reached.
+                        val beside = Modifier.padding(start = 8.dp)
+                        if (entry.time(RoutineField.OFFICE_IN) == null) onShareLocation?.let { ShareLocationButton(it, beside) }
+                        else onTellFamily?.let { TellFamilyButton(it, beside) }
                     }
                     Choice(RoutineField.TRANSPORT_TO_OFFICE)
                 }
@@ -523,7 +528,13 @@ fun RoutineForm(
                     modifier = Modifier.animateItem(),
                     trailing = { LeftToFill(left(RoutineField.OFFICE_OUT, RoutineField.TRANSPORT_HOME)) },
                 ) {
-                    Time(RoutineField.OFFICE_OUT)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Time(RoutineField.OFFICE_OUT, Modifier.weight(1f))
+                        // It slides in once you've left, and away again if you clear the time.
+                        AnimatedVisibility(visible = onShareLocation != null && entry.time(RoutineField.OFFICE_OUT) != null) {
+                            ShareLocationButton(onClick = { onShareLocation?.invoke() }, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
                     DurationNote("In office", entry.time(RoutineField.OFFICE_IN), entry.time(RoutineField.OFFICE_OUT))
                     Choice(RoutineField.TRANSPORT_HOME)
                 }
@@ -618,6 +629,7 @@ private fun RoutineFormPreview() {
             topApps = listOf(AppTime("Chrome", 72), AppTime("YouTube", 40)),
             onManageClothes = {},
             onTellFamily = {},
+            onShareLocation = {},
         )
     }
 }

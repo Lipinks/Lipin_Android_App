@@ -191,6 +191,12 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
             if (!openArattai(context, FamilyMessage.text(familyMessage, time))) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
         }
     }
+    val shareLocation: () -> Unit = remember {
+        {
+            val group = FamilyGroup.link(AppSettings.familyGroupLink(context))
+            if (!openFamilyGroup(context, group)) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
+        }
+    }
     dayViewModel.reachedOffice?.let { time ->
         TellFamilyDialog(
             time = time,
@@ -278,6 +284,7 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
                             dayViewModel, wardrobe, movies, screenTime,
                             onOpenWardrobe = { showingWardrobe = true },
                             onTellFamily = tellFamily.takeIf { familyMessage.isNotBlank() },
+                            onShareLocation = shareLocation,
                         )
                         Page.ROUTINE_ANALYTICS -> AnalyticsScreen(analyticsViewModel, screenTime)
                         Page.EXPENSE_ENTRIES -> ExpensesScreen(expenseViewModel, ExpenseView.ENTRIES)

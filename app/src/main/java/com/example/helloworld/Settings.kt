@@ -13,6 +13,7 @@ object AppSettings {
 
     /** Has the list's length in it, so a longer list goes to the sheet again for the days already there. */
     private const val FAMILY_MESSAGE = "family_message"
+    private const val FAMILY_GROUP_LINK = "family_group_link"
     private const val ASKED_NOTIFICATIONS = "asked_notifications"
     private const val SCREEN_TIME_SAVED = "screen_time_top_${ScreenTime.TOP}_saved_until"
     private const val SCREEN_TIME_PROBLEM = "screen_time_problem"
@@ -58,6 +59,13 @@ object AppSettings {
 
     fun setFamilyMessage(context: Context, message: String) {
         prefs(context).edit().putString(FAMILY_MESSAGE, message).apply()
+    }
+
+    /** The family group's invite link as you pasted it, or empty. Kept only on this phone: anyone with it can join. */
+    fun familyGroupLink(context: Context): String = prefs(context).getString(FAMILY_GROUP_LINK, null).orEmpty()
+
+    fun setFamilyGroupLink(context: Context, link: String) {
+        prefs(context).edit().putString(FAMILY_GROUP_LINK, link).apply()
     }
 
     /** Whether Android's "allow notifications?" has been shown. It's only asked once by itself. */

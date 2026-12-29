@@ -10,12 +10,15 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -27,8 +30,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import java.time.LocalDate
@@ -62,18 +69,42 @@ fun openArattai(context: Context, text: String): Boolean = try {
     false
 }
 
-/** The tile to the right of today's Office in, as tall as the field it stands beside. */
+/** To the right of today's Office in, once it's filled. */
 @Composable
-fun TellFamilyButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TellFamilyButton(onClick: () -> Unit, modifier: Modifier = Modifier) = OfficeTile(TELL_FAMILY, onClick, modifier) {
+    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+}
+
+/** To the right of today's Office in until it's filled, and of Office out once it is: on your way there, and back. */
+@Composable
+fun ShareLocationButton(onClick: () -> Unit, modifier: Modifier = Modifier) = OfficeTile(SHARE_LOCATION, onClick, modifier) {
+    // The same size as the other tile's icon, whatever the phone's text size is.
+    val size = with(LocalDensity.current) { 15.dp.toSp() }
+    Text("📍", fontSize = size, lineHeight = size, modifier = Modifier.clearAndSetSemantics {})
+}
+
+private const val TELL_FAMILY = "Tell family"
+private const val SHARE_LOCATION = "Share location"
+
+/** A tile as tall as the field it stands beside. Both have the same width, so nothing moves when one takes the other's place. */
+@Composable
+private fun OfficeTile(label: String, onClick: () -> Unit, modifier: Modifier, icon: @Composable () -> Unit) {
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    val widest = remember(measurer, style) { listOf(TELL_FAMILY, SHARE_LOCATION).maxOf { measurer.measure(it, style, maxLines = 1).size.width } }
     FilledTonalButton(
         onClick = onClick,
         shape = TILE_SHAPE,
-        contentPadding = PaddingValues(horizontal = 12.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp),
         modifier = modifier.heightIn(min = FIELD_HEIGHT),
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text("Tell family", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Column(
+            modifier = Modifier.width(with(LocalDensity.current) { widest.toDp() } + 1.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { icon() }
+            Text(label, style = style, maxLines = 1)
         }
     }
 }
