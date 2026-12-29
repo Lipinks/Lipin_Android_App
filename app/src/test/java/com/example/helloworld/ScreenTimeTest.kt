@@ -72,7 +72,7 @@ class ScreenTimeTest {
     )
 
     @Test
-    fun aWeekAddsUpEveryDayNotOnlyTheTopThree() {
+    fun aWeekAddsUpEveryDayNotOnlyItsTopApps() {
         val state = ScreenTimeState.Ready(record, today = LocalDate.of(2026, 12, 29))
         // Chrome is under a minute on each day, but not over the week. Gmail stays under one.
         assertEquals(listOf(AppTime("WhatsApp", 89), AppTime("Free Fire", 68), AppTime("Chrome", 1)), state.topOfWeek(1))
@@ -90,6 +90,13 @@ class ScreenTimeTest {
         assertEquals(emptyList<AppTime>(), state.topOn(LocalDate.of(2026, 12, 29)))
         assertEquals(listOf(AppTime("Free Fire", 38), AppTime("WhatsApp", 1)), state.topOn(LocalDate.of(2026, 12, 23)))
         assertEquals(0, ScreenTimeState.Ready(ScreenTimeRecord(), LocalDate.of(2026, 12, 29)).earlierWeeks)
+    }
+
+    @Test
+    fun aDayHasItsTopFive() {
+        val day = LocalDate.of(2026, 12, 28)
+        val busy = ScreenTimeRecord(mapOf(day to (1..7).associate { "app$it" to it * 60 }))
+        assertEquals((7 downTo 3).map { AppTime("app$it", it) }, ScreenTimeState.Ready(busy, today = day).topOn(day))
     }
 
     @Test
@@ -150,6 +157,17 @@ class ScreenTimeTest {
                 data.getJSONObject(i).let { it.getString("range") to it.getJSONArray("values").getJSONArray(0).getString(0) }
             },
         )
+    }
+
+    @Test
+    fun aLongerListReplacesOnlyTheSameShorterOne() {
+        val three = "Chrome 9m, Maps 8m, Gmail 7m"
+        val repository = repository("Top Apps", listOf(three, "Chrome 9m, Maps 8m, my note", "Chrome 9", "$three, YouTube 6m, Phone 5m"))
+        runBlocking { repository.saveTopApps((0L..3L).associate { monday.plusDays(it) to "$three, YouTube 6m, Phone 5m" }) }
+        val data = sent.single().getJSONArray("data")
+        assertEquals(1, data.length())
+        assertEquals("'DR 2026'!AE2", data.getJSONObject(0).getString("range"))
+        assertEquals("$three, YouTube 6m, Phone 5m", data.getJSONObject(0).getJSONArray("values").getJSONArray(0).getString(0))
     }
 
     @Test

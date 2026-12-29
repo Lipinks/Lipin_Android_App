@@ -10,7 +10,9 @@ object AppSettings {
     private const val FINGERPRINT_UNLOCK = "fingerprint_unlock"
     private const val SIGNED_IN = "signed_in"
     private const val NO_WORK_LEFT = "no_work_left_until"
-    private const val SCREEN_TIME_SAVED = "screen_time_saved_until"
+
+    /** Has the list's length in it, so a longer list goes to the sheet again for the days already there. */
+    private const val SCREEN_TIME_SAVED = "screen_time_top_${ScreenTime.TOP}_saved_until"
     private const val SCREEN_TIME_PROBLEM = "screen_time_problem"
 
     /** On unless you've turned it off in Others. */

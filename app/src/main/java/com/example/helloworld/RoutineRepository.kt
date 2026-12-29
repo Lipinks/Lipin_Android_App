@@ -300,7 +300,7 @@ class RoutineRepository(private val api: SheetsApi) {
 
     /**
      * Fills in the top apps of [days] in column AE ("Top Apps"). A day that already has something
-     * there keeps it, and a date without a row is skipped.
+     * there keeps it, unless the new list is the same one with more apps. A date without a row is skipped.
      */
     suspend fun saveTopApps(days: Map<LocalDate, String>) {
         if (days.isEmpty()) return
@@ -323,7 +323,8 @@ class RoutineRepository(private val api: SheetsApi) {
         val data = JSONArray()
         for (i in 1 until dates.length()) {
             val apps = days[dateOf(dates.opt(i))] ?: continue
-            if (!filled?.opt(i)?.toString().isNullOrBlank()) continue
+            val old = filled?.opt(i)?.toString()?.trim().orEmpty()
+            if (old.isNotEmpty() && !apps.startsWith("$old, ")) continue
             data.put(JSONObject().put("range", "${quote(tab)}!$column${i + 1}").put("values", JSONArray().put(JSONArray().put(apps))))
         }
         if (data.length() > 0) api.batchUpdateValues(JSONObject().put("valueInputOption", "RAW").put("data", data))

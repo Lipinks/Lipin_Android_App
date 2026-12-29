@@ -283,7 +283,9 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         form.performScrollToNode(hasText("Top apps"))
         repeat(2) { scroll() }
         compose.onNodeWithText(SampleData.today.format(SHORT_DAY)).assertIsDisplayed()
-        compose.onNodeWithText("Free Fire", substring = true).assertIsDisplayed()
+        // Five of the six apps used that day.
+        listOf("Microsoft Outlook", "Free Fire", "Chrome", "WhatsApp", "YouTube").forEach { compose.onNodeWithText(it, substring = true).assertIsDisplayed() }
+        compose.onNodeWithText("Maps", substring = true).assertDoesNotExist()
         shoot("22-day-top-apps")
         val before = SampleData.today.minusDays(3)
         routine.put("date", before)

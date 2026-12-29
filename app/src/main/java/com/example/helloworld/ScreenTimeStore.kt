@@ -7,7 +7,7 @@ import java.time.LocalDate
 
 /**
  * Every app's time on screen for each finished day, kept on this phone. Android forgets its usage
- * log after about 10 days, and the sheet only has each day's top 3, so a week's real totals come
+ * log after about 10 days, and the sheet only has each day's top few, so a week's real totals come
  * from here.
  */
 class ScreenTimeStore(private val context: Context) {

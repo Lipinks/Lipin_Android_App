@@ -65,7 +65,7 @@ sealed interface ScreenTimeState {
         /** The week [weeksBack] weeks before this one. */
         fun week(weeksBack: Int): DayRun = ScreenTime.weekOf(today.minusWeeks(weeksBack.toLong()))
 
-        fun topOfWeek(weeksBack: Int): List<AppTime> = record.top(week(weeksBack).dates, ScreenTime.TOP_OF_WEEK)
+        fun topOfWeek(weeksBack: Int): List<AppTime> = record.top(week(weeksBack).dates, ScreenTime.TOP)
     }
 }
 
@@ -75,11 +75,8 @@ object ScreenTime {
     const val COLUMN = "AE"
     const val HEADER = "Top Apps"
 
-    /** How many apps make a day's list, in the app and in the sheet. */
-    const val TOP = 3
-
-    /** A week has more variety, so its list is longer. */
-    const val TOP_OF_WEEK = 5
+    /** How many apps make a day's list, in the app and in the sheet, and a week's. */
+    const val TOP = 5
 
     /**
      * The milliseconds each app was on screen between [from] and [to]. [events] are in time order
