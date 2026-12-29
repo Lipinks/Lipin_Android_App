@@ -6,15 +6,18 @@ import org.json.JSONObject
 import java.io.IOException
 import java.time.LocalDate
 
-/** Which calendar the happy-day events go to, and what they look like. */
+/** Which calendar the LNS events go to, and what they look like. */
 object CalendarConfig {
     /** A calendar under "My calendars" in Google Calendar. */
     const val CALENDAR_NAME = "Hollywood movie day"
 
     /** The event title. */
-    const val EVENT_TITLE = "😃"
+    const val EVENT_TITLE = "⏳"
 
-    /** A hidden tag on each event the app creates, holding its date, so it can find it again. */
+    /**
+     * A hidden tag on each event the app creates, holding its date, so it can find it again. It keeps
+     * its first name, from when these were "lns days": the events already there carry it.
+     */
     const val DATE_PROPERTY = "lipinHappyDay"
 }
 
@@ -62,19 +65,19 @@ class CalendarApi(private val accessToken: String) {
 }
 
 /**
- * Keeps the Hollywood movie day calendar in step with column M: one all-day 😃 event on each
- * happy day you save, and none on days you untick. Only touches events the app created.
+ * Keeps the Hollywood movie day calendar in step with column M: one all-day ⏳ event on each
+ * LNS day you save, and none on days you untick. Only touches events the app created.
  */
-class HappyDayCalendar(private val api: CalendarApi) {
+class LnsCalendar(private val api: CalendarApi) {
 
-    suspend fun sync(date: LocalDate, happy: Boolean): CalendarChange {
+    suspend fun sync(date: LocalDate, lns: Boolean): CalendarChange {
         val calendarId = findCalendar()
         val existing = api.eventsTagged(calendarId, "${CalendarConfig.DATE_PROPERTY}=$date").eventIds()
-        return if (happy) {
+        return if (lns) {
             if (existing.isNotEmpty()) {
                 CalendarChange.ALREADY_THERE
             } else {
-                api.insertEvent(calendarId, happyEventBody(date))
+                api.insertEvent(calendarId, lnsEventBody(date))
                 CalendarChange.ADDED
             }
         } else {
@@ -112,8 +115,8 @@ internal fun findCalendarId(reply: JSONObject, name: String): String? {
     return null
 }
 
-/** An all-day 😃 event on [date] that doesn't repeat, shows you as free, and has no reminders. */
-internal fun happyEventBody(date: LocalDate): JSONObject = JSONObject()
+/** An all-day ⏳ event on [date] that doesn't repeat, shows you as free, and has no reminders. */
+internal fun lnsEventBody(date: LocalDate): JSONObject = JSONObject()
     .put("summary", CalendarConfig.EVENT_TITLE)
     .put("start", JSONObject().put("date", date.toString()))
     .put("end", JSONObject().put("date", date.plusDays(1).toString())) // all-day: the end date is exclusive

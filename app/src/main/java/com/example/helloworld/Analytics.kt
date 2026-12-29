@@ -22,9 +22,7 @@ data class DayRecord(
     val cycling: Boolean,
     val book: Boolean,
     /** Column AD ("M") is ticked. */
-    val happy: Boolean,
-    /** Column AE ("SE") is ticked. */
-    val se: Boolean,
+    val lns: Boolean,
 )
 
 /** Days in a row, [start] to [end] inclusive. */
@@ -33,11 +31,11 @@ data class DayRun(val start: LocalDate, val end: LocalDate) {
 }
 
 /**
- * The widget's "Days without 😃" bar. [current] is today's run of days without 😃, counting
- * today until it's ticked (the same number as "days since last 😃" in Analytics). [longest] is the
+ * The widget's "Days without ⏳" bar. [current] is today's run of days without ⏳, counting
+ * today until it's ticked (the same number as "days since last ⏳" in Analytics). [longest] is the
  * longest 2026 run that ended before the current one started, so the current run can beat it.
  */
-data class NonHappyStreak(val current: Int, val longest: Int) {
+data class LnsStreak(val current: Int, val longest: Int) {
     /** The current run is longer than every earlier run this year. */
     val isRecord: Boolean get() = current > longest
 
@@ -53,22 +51,22 @@ data class NonHappyStreak(val current: Int, val longest: Int) {
 
     /**
      * This run as it would be on [day], if it was worked out on [computedFor]: each day in
-     * between adds one, since no 😃 can be ticked there without the app refreshing the widget.
+     * between adds one, since no ⏳ can be ticked there without the app refreshing the widget.
      */
-    fun on(computedFor: LocalDate, day: LocalDate): NonHappyStreak {
+    fun on(computedFor: LocalDate, day: LocalDate): LnsStreak {
         val days = ChronoUnit.DAYS.between(computedFor, minOf(day, SheetConfig.LAST_DAY))
         return if (days > 0) copy(current = current + days.toInt()) else this
     }
 
     companion object {
-        /** Works the runs out from the 2026 days whose 😃 is ticked, up to [today]. */
-        fun of(happyDates: Set<LocalDate>, today: LocalDate): NonHappyStreak {
+        /** Works the runs out from the 2026 days whose ⏳ is ticked, up to [today]. */
+        fun of(lnsDates: Set<LocalDate>, today: LocalDate): LnsStreak {
             val end = minOf(today, SheetConfig.LAST_DAY)
             var run = 0
             var longest = 0
             var day = SheetConfig.FIRST_DAY
             while (!day.isAfter(end)) {
-                if (day in happyDates) {
+                if (day in lnsDates) {
                     longest = maxOf(longest, run)
                     run = 0
                 } else {
@@ -76,7 +74,7 @@ data class NonHappyStreak(val current: Int, val longest: Int) {
                 }
                 day = day.plusDays(1)
             }
-            return NonHappyStreak(current = run, longest = longest)
+            return LnsStreak(current = run, longest = longest)
         }
     }
 }
@@ -92,29 +90,27 @@ class MonthStats(val month: YearMonth, records: List<DayRecord>, today: LocalDat
 
     private val byDate: Map<LocalDate, DayRecord> = records.associateBy { it.date }
 
-    val happyDays: Int = days.count { it.happy }
-    val seDays: Int = days.count { it.se }
+    val lnsDays: Int = days.count { it.lns }
 
-    /** The longest run of days in a row without a happy day in this month, up to today. */
-    val longestNonHappyInMonth: DayRun? = longestNonHappyRun(
+    /** The longest run of days in a row without LNS in this month, up to today. */
+    val longestWithoutLnsInMonth: DayRun? = longestRunWithoutLns(
         from = month.atDay(1),
         to = month.atEndOfMonth().let { if (it.isAfter(today)) today else it },
     )
 
     /** The same for the whole of 2026 so far. */
-    val longestNonHappyInYear: DayRun? = longestNonHappyRun(
+    val longestWithoutLnsInYear: DayRun? = longestRunWithoutLns(
         from = SheetConfig.FIRST_DAY,
         to = if (today.isAfter(SheetConfig.LAST_DAY)) SheetConfig.LAST_DAY else today,
     )
-    val yearSeDays: Int = records.count { it.se }
 
-    /** The most recent happy day up to today, in any month. */
-    val lastHappyDay: LocalDate? = records
-        .filter { it.happy && !it.date.isAfter(today) }
+    /** The most recent LNS day up to today, in any month. */
+    val lastLnsDay: LocalDate? = records
+        .filter { it.lns && !it.date.isAfter(today) }
         .maxByOrNull { it.date.toEpochDay() }
         ?.date
 
-    val daysSinceLastHappy: Long? = lastHappyDay?.let { ChronoUnit.DAYS.between(it, today) }
+    val daysSinceLastLns: Long? = lastLnsDay?.let { ChronoUnit.DAYS.between(it, today) }
 
     val cyclingDays: Int = days.count { it.cycling }
     val bookDays: Int = days.count { it.book }
@@ -147,12 +143,12 @@ class MonthStats(val month: YearMonth, records: List<DayRecord>, today: LocalDat
     }.averageOrNull()
 
     /** Longest stretch of days from [from] to [to] where column M isn't ticked. Ties keep the earliest. */
-    private fun longestNonHappyRun(from: LocalDate, to: LocalDate): DayRun? {
+    private fun longestRunWithoutLns(from: LocalDate, to: LocalDate): DayRun? {
         var best: DayRun? = null
         var runStart: LocalDate? = null
         var day = from
         while (!day.isAfter(to)) {
-            if (byDate[day]?.happy == true) {
+            if (byDate[day]?.lns == true) {
                 runStart = null
             } else {
                 val start = runStart ?: day

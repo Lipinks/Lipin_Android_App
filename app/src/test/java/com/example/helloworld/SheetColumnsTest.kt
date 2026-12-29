@@ -9,7 +9,7 @@ class SheetColumnsTest {
         "Date", "Day", "Programme", "Wake Up", "🚲", "🚲 km", "Book", "Sleep", "Office in", "Transport",
         "Lunch from", "Lunch to", "Lunch Hrs", "Game", "Snacks from", "Snacks to", "Snack Hrs", "Office out",
         "Transport", "Hrs worked", "Actual W.Hrs", "Focus Sessions", "Shirt", "Pant", "T-Shirt", "Shorts",
-        "Sleep Hrs", "Remarks (if any)", "Movies\\Series", "M", "SE",
+        "Sleep Hrs", "Remarks (if any)", "Movies\\Series", "M",
     )
 
     @Test

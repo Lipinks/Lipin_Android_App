@@ -98,7 +98,7 @@ fun RoutineApp(viewModel: RoutineViewModel = viewModel()) {
             viewModel.onConsentLaunched()
         }
     }
-    // The same for calendar access, asked the first time a happy day goes to the calendar.
+    // The same for calendar access, asked the first time an LNS day goes to the calendar.
     val calendarLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->

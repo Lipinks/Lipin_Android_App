@@ -52,7 +52,7 @@ class LipinWidgetReceiver : GlanceAppWidgetReceiver() {
 /**
  * "Lipin · Today": eight buttons (wake up, office in, lunch and snacks from/to, office out,
  * sleep) that save the current time to today's DR 2026 row without opening the app, and a
- * "Days without 😃" bar under them. Tapping the top line opens the app.
+ * "Days without ⏳" bar under them. Tapping the top line opens the app.
  */
 class LipinWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
@@ -158,20 +158,20 @@ private fun WidgetContent(prefs: Preferences) {
 }
 
 /**
- * "Days without 😃": the current run against the longest earlier run of 2026, as a bar from
+ * "Days without ⏳": the current run against the longest earlier run of 2026, as a bar from
  * one to the other. 🏆 once the current run is the longest.
  */
 @Composable
-private fun StreakBar(streak: NonHappyStreak?) {
+private fun StreakBar(streak: LnsStreak?) {
     Column(modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Days without 😃", style = TextStyle(color = MUTED, fontSize = 11.sp), maxLines = 1)
+            Text("Days without ⏳", style = TextStyle(color = MUTED, fontSize = 11.sp), maxLines = 1)
             Spacer(GlanceModifier.defaultWeight())
             val note = when {
                 streak == null -> "Tap ↻ to load"
                 streak.isRecord -> "🏆 new 2026 record"
                 streak.isTie -> "= 2026 longest"
-                streak.current == 0 -> "😃 today"
+                streak.current == 0 -> "⏳ today"
                 else -> null
             }
             if (note != null) Text(note, style = TextStyle(color = MUTED, fontSize = 11.sp), maxLines = 1)

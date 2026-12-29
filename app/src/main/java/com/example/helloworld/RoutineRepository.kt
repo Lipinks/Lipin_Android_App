@@ -181,7 +181,7 @@ class RoutineRepository(private val api: SheetsApi) {
         val fields = listOf(
             RoutineField.WAKE_UP, RoutineField.SLEEP, RoutineField.OFFICE_IN, RoutineField.OFFICE_OUT,
             RoutineField.LUNCH_FROM, RoutineField.LUNCH_TO, RoutineField.SNACKS_FROM, RoutineField.SNACKS_TO,
-            RoutineField.CYCLING, RoutineField.BOOK, RoutineField.HAPPY, RoutineField.SE,
+            RoutineField.CYCLING, RoutineField.BOOK, RoutineField.LNS,
         )
         val reply = api.batchGetValues(
             listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A") +
@@ -212,9 +212,8 @@ class RoutineRepository(private val api: SheetsApi) {
                 snacksTo = timeOfValue(raw(RoutineField.SNACKS_TO)),
                 cycling = isTrueValue(raw(RoutineField.CYCLING)),
                 book = isTrueValue(raw(RoutineField.BOOK)),
-                // Happy and SE days are the ticked days of columns AD ("M") and AE ("SE").
-                happy = isTrueValue(raw(RoutineField.HAPPY)),
-                se = isTrueValue(raw(RoutineField.SE)),
+                // LNS days are the ticked days of column AD ("M").
+                lns = isTrueValue(raw(RoutineField.LNS)),
             )
         }
     }
@@ -278,12 +277,12 @@ class RoutineRepository(private val api: SheetsApi) {
         }.toMap()
     }
 
-    /** The 2026 dates whose 😃 (column AD, "M") is ticked, for the widget's bar. One small read. */
-    suspend fun loadHappyDates(): Set<LocalDate> {
+    /** The 2026 dates whose ⏳ (column AD, "M") is ticked, for the widget's bar. One small read. */
+    suspend fun loadLnsDates(): Set<LocalDate> {
         val tab = SheetConfig.TAB_NAME
-        val happy = RoutineField.HAPPY.column
+        val lns = RoutineField.LNS.column
         val reply = api.batchGetValues(
-            listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A", "${quote(tab)}!$happy:$happy"),
+            listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A", "${quote(tab)}!$lns:$lns"),
             "majorDimension" to "COLUMNS",
             "valueRenderOption" to "UNFORMATTED_VALUE",
             "dateTimeRenderOption" to "SERIAL_NUMBER",
@@ -406,7 +405,7 @@ class RoutineRepository(private val api: SheetsApi) {
         /** How far down the Game column to look for its dropdown. */
         const val GAME_ROWS = 40
 
-        /** The right-most column the app reads, for example "AE". */
+        /** The right-most column the app reads, for example "AD". */
         val LAST_COLUMN: String = RoutineField.entries.maxBy { it.columnIndex }.column
 
         /** Google Sheets stores a date as the number of days since 30 December 1899. */

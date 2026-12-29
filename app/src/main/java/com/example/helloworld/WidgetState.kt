@@ -32,7 +32,7 @@ object WidgetState {
     fun timeKey(field: RoutineField) = stringPreferencesKey("time_${field.name}")
     fun savingKey(field: RoutineField) = booleanPreferencesKey("saving_${field.name}")
 
-    // The "Days without 😃" bar, and the day it was worked out for. Kept across days.
+    // The "Days without ⏳" bar, and the day it was worked out for. Kept across days.
     private val STREAK_DATE = stringPreferencesKey("streak_date")
     private val STREAK_CURRENT = intPreferencesKey("streak_current")
     private val STREAK_LONGEST = intPreferencesKey("streak_longest")
@@ -44,11 +44,11 @@ object WidgetState {
     fun isFor(prefs: Preferences, date: LocalDate): Boolean = prefs[DATE] == date.toString()
 
     /** The bar for [today], or null if it hasn't been loaded yet. */
-    fun streak(prefs: Preferences, today: LocalDate): NonHappyStreak? {
+    fun streak(prefs: Preferences, today: LocalDate): LnsStreak? {
         val date = prefs[STREAK_DATE]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
         val current = prefs[STREAK_CURRENT] ?: return null
         val longest = prefs[STREAK_LONGEST] ?: return null
-        return NonHappyStreak(current, longest).on(date, today)
+        return LnsStreak(current, longest).on(date, today)
     }
 
     /** True if a Lipin widget is on the home screen. */
@@ -71,7 +71,7 @@ object WidgetState {
 
     /**
      * The background work finished, for a tap on [field] or a refresh (when [field] is null): show
-     * the sheet's times (when known), the "Days without 😃" bar (when it was read) and an
+     * the sheet's times (when known), the "Days without ⏳" bar (when it was read) and an
      * optional message.
      */
     suspend fun finish(
@@ -80,7 +80,7 @@ object WidgetState {
         field: RoutineField?,
         times: Map<RoutineField, LocalTime?>?,
         message: String?,
-        streak: NonHappyStreak? = null,
+        streak: LnsStreak? = null,
     ) = edit(context) { prefs ->
         moveTo(prefs, date)
         if (field != null) prefs[savingKey(field)] = false else prefs[REFRESHING] = false
@@ -89,8 +89,8 @@ object WidgetState {
         if (message != null) prefs[MESSAGE] = message else prefs.remove(MESSAGE)
     }
 
-    /** Analytics loaded the year: show its "Days without 😃" numbers on the widget too. */
-    suspend fun showStreak(context: Context, date: LocalDate, streak: NonHappyStreak) = edit(context) { prefs ->
+    /** Analytics loaded the year: show its "Days without ⏳" numbers on the widget too. */
+    suspend fun showStreak(context: Context, date: LocalDate, streak: LnsStreak) = edit(context) { prefs ->
         putStreak(prefs, date, streak)
     }
 
@@ -119,7 +119,7 @@ object WidgetState {
         }
     }
 
-    private fun putStreak(prefs: MutablePreferences, date: LocalDate, streak: NonHappyStreak) {
+    private fun putStreak(prefs: MutablePreferences, date: LocalDate, streak: LnsStreak) {
         prefs[STREAK_DATE] = date.toString()
         prefs[STREAK_CURRENT] = streak.current
         prefs[STREAK_LONGEST] = streak.longest

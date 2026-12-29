@@ -30,9 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,7 +42,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.flow.map
 
-private val LAST_HAPPY_DATE = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
+private val LAST_LNS_DATE = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
 
 /** Month-by-month charts and summaries, read from the DR 2026 tab. Never changes the sheet. */
 @Composable
@@ -108,9 +106,8 @@ private fun AnalyticsContent(stats: MonthStats, error: String?) {
         }
         item(key = "office in", contentType = "chart") { ChartCard("🏢", "Office check-in", stats.officeIn, stats.month, lipin.officeIn) }
         item(key = "office out", contentType = "chart") { ChartCard("🏠", "Office check-out", stats.officeOut, stats.month, lipin.officeOut) }
-        item(key = "happy") { HappyCard(stats, monthName) }
-        item(key = "calendar") { HappyCalendar(stats, monthName, SheetConfig.logicalToday()) }
-        item(key = "se") { SeCard(stats, monthName) }
+        item(key = "lns") { LnsCard(stats, monthName) }
+        item(key = "calendar") { LnsMonth(stats, monthName, SheetConfig.logicalToday()) }
     }
 }
 
@@ -139,19 +136,18 @@ private fun Int?.asDuration(): String = when {
     else -> "${this / 60}h ${"%02d".format(this % 60)}m"
 }
 
-/** The selected month as a calendar (Monday first): happy days 😃, SE days ❄️, both side by side. */
+/** The selected month as a calendar (Monday first): LNS days are marked ⏳. */
 @Composable
-private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate) {
+private fun LnsMonth(stats: MonthStats, monthName: String, today: LocalDate) {
     val month = stats.month
-    val happyDates = remember(stats) { stats.days.filter { it.happy }.map { it.date }.toSet() }
-    val seDates = remember(stats) { stats.days.filter { it.se }.map { it.date }.toSet() }
+    val lnsDates = remember(stats) { stats.days.filter { it.lns }.map { it.date }.toSet() }
     val blanksBefore = month.atDay(1).dayOfWeek.value - 1 // Monday = 1
     val weeks = (blanksBefore + month.lengthOfMonth() + 6) / 7
 
     Section(
         emoji = "📅",
-        title = "Happy days in $monthName",
-        trailing = { Text("😃 ${happyDates.size}   ❄️ ${seDates.size}", style = MaterialTheme.typography.labelLarge) },
+        title = "LNS in $monthName",
+        trailing = { Text("⏳ ${lnsDates.size}", style = MaterialTheme.typography.labelLarge) },
     ) {
         Column {
             Row {
@@ -181,8 +177,7 @@ private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate
                                 val date = month.atDay(dayNumber)
                                 CalendarDay(
                                     day = dayNumber,
-                                    happy = date in happyDates,
-                                    se = date in seDates,
+                                    lns = date in lnsDates,
                                     isToday = date == today,
                                     isFuture = date.isAfter(today),
                                 )
@@ -196,27 +191,19 @@ private fun HappyCalendar(stats: MonthStats, monthName: String, today: LocalDate
 }
 
 @Composable
-private fun CalendarDay(day: Int, happy: Boolean, se: Boolean, isToday: Boolean, isFuture: Boolean) {
-    val lipin = MaterialTheme.lipin
+private fun CalendarDay(day: Int, lns: Boolean, isToday: Boolean, isFuture: Boolean) {
     val shape = TILE_SHAPE
-    val fill: Brush? = when {
-        happy && se -> Brush.linearGradient(listOf(lipin.happy, lipin.se))
-        happy -> SolidColor(lipin.happy)
-        se -> SolidColor(lipin.se)
-        else -> null
-    }
-    val emojis = (if (happy) "😃" else "") + (if (se) "❄️" else "")
     Box(
         modifier = Modifier
             .fillMaxSize()
             .clip(shape)
-            .then(if (fill != null) Modifier.background(fill) else Modifier)
+            .then(if (lns) Modifier.background(MaterialTheme.lipin.lns) else Modifier)
             .then(if (isToday) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        if (emojis.isNotEmpty()) {
+        if (lns) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(emojis, fontSize = if (happy && se) 11.sp else 14.sp, lineHeight = 17.sp)
+                Text("⏳", fontSize = 14.sp, lineHeight = 17.sp)
                 Text(day.toString(), style = MaterialTheme.typography.labelSmall)
             }
         } else {
@@ -230,42 +217,31 @@ private fun CalendarDay(day: Int, happy: Boolean, se: Boolean, isToday: Boolean,
     }
 }
 
-/** SE days (column AE) this month, and in the whole year, side by side. */
-@Composable
-private fun SeCard(stats: MonthStats, monthName: String) {
-    Section("❄️", "SE days") {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Stat(stats.seDays.toString(), "in $monthName", Modifier.weight(1f))
-            Stat(stats.yearSeDays.toString(), "in ${SheetConfig.FIRST_DAY.year}", Modifier.weight(1f))
-        }
-    }
-}
-
 /**
- * Three side by side: happy days this month, days since the last happy day, and the longest run
- * without a happy day this month. Below, the longest run of the whole year so far.
+ * Three side by side: LNS days this month, days since the last LNS, and the longest run
+ * without LNS this month. Below, the longest run of the whole year so far.
  */
 @Composable
-private fun HappyCard(stats: MonthStats, monthName: String) {
-    val since = stats.daysSinceLastHappy
-    val last = stats.lastHappyDay
-    val monthRun = stats.longestNonHappyInMonth
-    val yearRun = stats.longestNonHappyInYear
+private fun LnsCard(stats: MonthStats, monthName: String) {
+    val since = stats.daysSinceLastLns
+    val last = stats.lastLnsDay
+    val monthRun = stats.longestWithoutLnsInMonth
+    val yearRun = stats.longestWithoutLnsInYear
     val ink = Color.White
     Column(
         modifier = Modifier.fillMaxWidth().clip(CARD_SHAPE).background(HeroBrush).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("😃", fontSize = 40.sp, lineHeight = 48.sp)
+            Text("⏳", fontSize = 40.sp, lineHeight = 48.sp)
             Spacer(Modifier.width(14.dp))
             Column {
-                Text(stats.happyDays.toString(), style = MaterialTheme.typography.displaySmall, color = ink)
-                Text("happy day${if (stats.happyDays == 1) "" else "s"} in $monthName", style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.88f))
+                Text(stats.lnsDays.toString(), style = MaterialTheme.typography.displaySmall, color = ink)
+                Text("LNS in $monthName", style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.88f))
             }
         }
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HappyFigure(
+            LnsFigure(
                 value = when (since) {
                     null -> "–"
                     0L -> "Today 🎉"
@@ -273,16 +249,16 @@ private fun HappyCard(stats: MonthStats, monthName: String) {
                     else -> "$since days"
                 },
                 label = when (since) {
-                    null -> "no happy days yet in ${SheetConfig.FIRST_DAY.year}"
-                    0L -> "is a happy day"
-                    else -> "since your last happy day"
+                    null -> "no LNS yet in ${SheetConfig.FIRST_DAY.year}"
+                    0L -> "is LNS"
+                    else -> "since your last LNS"
                 },
-                note = last?.let { "Last: ${it.format(LAST_HAPPY_DATE)}" },
+                note = last?.let { "Last: ${it.format(LAST_LNS_DATE)}" },
                 modifier = Modifier.weight(1f),
             )
-            HappyFigure(
+            LnsFigure(
                 value = monthRun?.days?.let { if (it == 1) "1 day" else "$it days" } ?: "–",
-                label = "longest without 😃 in $monthName",
+                label = "longest without ⏳ in $monthName",
                 note = monthRun?.let(::formatRun),
                 modifier = Modifier.weight(1f),
             )
@@ -290,7 +266,7 @@ private fun HappyCard(stats: MonthStats, monthName: String) {
         if (yearRun != null) {
             Text(
                 text = "Longest in ${SheetConfig.FIRST_DAY.year}: ${yearRun.days} day${if (yearRun.days == 1) "" else "s"} " +
-                    "without a happy day (${formatRun(yearRun)})",
+                    "without LNS (${formatRun(yearRun)})",
                 style = MaterialTheme.typography.bodySmall,
                 color = ink.copy(alpha = 0.88f),
             )
@@ -299,7 +275,7 @@ private fun HappyCard(stats: MonthStats, monthName: String) {
 }
 
 @Composable
-private fun HappyFigure(value: String, label: String, note: String?, modifier: Modifier = Modifier) {
+private fun LnsFigure(value: String, label: String, note: String?, modifier: Modifier = Modifier) {
     val ink = Color.White
     Column(modifier.fillMaxHeight().clip(TILE_SHAPE).background(ink.copy(alpha = 0.13f)).padding(horizontal = 14.dp, vertical = 11.dp)) {
         Text(value, style = MaterialTheme.typography.titleLarge, color = ink)

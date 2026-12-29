@@ -78,8 +78,7 @@ object SampleData {
             snacksTo = if (off) null else at(16, 50, 15),
             cycling = n % 3 == 0,
             book = n % 4 == 0,
-            happy = n % 6 == 0,
-            se = n % 11 == 0,
+            lns = n % 6 == 0,
         )
     }
 

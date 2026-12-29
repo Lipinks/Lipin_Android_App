@@ -8,14 +8,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 
-/** The 😃 event the app sends, and how it finds the Hollywood movie day calendar. */
-class HappyDayCalendarTest {
+/** The ⏳ event the app sends, and how it finds the Hollywood movie day calendar. */
+class LnsCalendarTest {
 
     @Test
-    fun happyEventIsAnAllDayNonRepeatingSmileyWithNoReminders() {
-        val event = happyEventBody(LocalDate.of(2026, 11, 10))
+    fun theEventIsAnAllDayNonRepeatingSandClockWithNoReminders() {
+        val event = lnsEventBody(LocalDate.of(2026, 11, 10))
 
-        assertEquals("😃", event.getString("summary"))
+        assertEquals("⏳", event.getString("summary"))
         assertEquals("2026-11-10", event.getJSONObject("start").getString("date"))
         assertEquals("2026-11-11", event.getJSONObject("end").getString("date")) // the day after: one whole day
         assertFalse(event.getJSONObject("start").has("dateTime")) // all-day, no time

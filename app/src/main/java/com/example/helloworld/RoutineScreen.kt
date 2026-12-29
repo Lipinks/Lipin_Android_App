@@ -403,11 +403,11 @@ fun RoutineForm(
     list: LazyListState = rememberLazyListState(),
 ) {
     @Composable
-    fun Time(field: RoutineField) = TimeField(
+    fun Time(field: RoutineField, modifier: Modifier = Modifier.fillMaxWidth()) = TimeField(
         label = field.label,
         time = entry.time(field),
         onTimeChange = { t -> onChange { it.withTime(field, t) } },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
     )
 
     @Composable
@@ -513,11 +513,13 @@ fun RoutineForm(
         }
         item(key = "night") {
             Section("🌙", "Night", trailing = { LeftToFill(left(RoutineField.SLEEP)) }) {
-                Time(RoutineField.SLEEP)
-                // Columns AD ("M") and AE ("SE").
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Toggle(RoutineField.HAPPY, "😃", Modifier.weight(1f))
-                    if (SheetConfig.SHOW_SE_DAY) Toggle(RoutineField.SE, "❄️", Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Time(RoutineField.SLEEP, Modifier.weight(1f))
+                    HourglassCheckbox(
+                        description = RoutineField.LNS.label,
+                        checked = entry.isChecked(RoutineField.LNS),
+                        onCheckedChange = { v -> onChange { it.withCheck(RoutineField.LNS, v) } },
+                    )
                 }
                 RemarksField(
                     text = entry.text(RoutineField.REMARKS),

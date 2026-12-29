@@ -51,12 +51,6 @@ object SheetConfig {
     }
 
     /**
-     * Whether Daily entry shows the SE day tick (column AE). Hidden for now; set this to true to
-     * bring it back. The sheet's column and its analytics stay as they are either way.
-     */
-    const val SHOW_SE_DAY = false
-
-    /**
      * Before this hour the app still opens on yesterday, so a bedtime entered after
      * midnight lands in the right day's row.
      */

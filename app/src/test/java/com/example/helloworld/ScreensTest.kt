@@ -20,7 +20,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
@@ -40,6 +43,8 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -178,6 +183,28 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         open()
         shoot("01-day")
         repeat(3) { scroll(); shoot("01-day-${it + 2}") }
+    }
+
+    /** The sand clock beside Sleep is the LNS tick. It has no words of its own. */
+    @Test
+    fun theSandClockBesideSleepTicksLns() {
+        open()
+        routine.update { it.withCheck(RoutineField.LNS, false).withTime(RoutineField.SLEEP, null) }
+        compose.onAllNodes(hasScrollToIndexAction())[1].performScrollToNode(hasText("Remarks"))
+        compose.waitForIdle()
+        shoot("20-lns-empty")
+        compose.onNodeWithContentDescription("LNS").assertIsOff().performClick()
+        assertTrue(routine.entry.isChecked(RoutineField.LNS))
+        compose.onNodeWithContentDescription("LNS").assertIsOn()
+        routine.update { it.withTime(RoutineField.SLEEP, java.time.LocalTime.of(22, 45)) }
+        compose.waitForIdle()
+        shoot("20-lns-ticked")
+        compose.onAllNodesWithText("LNS").assertCountEquals(0)
+        val sleep = compose.onNodeWithContentDescription("Sleep, ", substring = true).fetchSemanticsNode().boundsInRoot
+        val clock = compose.onNodeWithContentDescription("LNS").fetchSemanticsNode().boundsInRoot
+        assertTrue(clock.left >= sleep.right && clock.top < sleep.bottom && clock.bottom > sleep.top)
+        compose.onNodeWithContentDescription("LNS").performClick().assertIsOff()
+        assertFalse(routine.entry.isChecked(RoutineField.LNS))
     }
 
     @Test

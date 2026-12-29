@@ -36,7 +36,7 @@ object MultiChoice {
  * in row 1. Before reading or writing, the app checks that each heading matches, so it
  * never writes into a tab whose columns are laid out differently (like "DR 2025").
  *
- * Columns M, Q, T, U and AA hold formulas and are deliberately not listed here. Happy days
+ * Columns M, Q, T, U and AA hold formulas and are deliberately not listed here. LNS days
  * are the TRUE days of column AD ("M").
  */
 enum class RoutineField(
@@ -64,8 +64,7 @@ enum class RoutineField(
     SLEEP("Sleep", "H", "Sleep", FieldKind.TIME),
     REMARKS("Remarks", "AB", "Remarks (if any)", FieldKind.TEXT),
     MOVIES("Movies / Series", "AC", "Movies\\Series", FieldKind.TEXT),
-    HAPPY("Happy day", "AD", "M", FieldKind.CHECK),
-    SE("SE day", "AE", "SE", FieldKind.CHECK);
+    LNS("LNS", "AD", "M", FieldKind.CHECK);
 
     /** 0-based column number: A = 0, B = 1, ..., AA = 26. */
     val columnIndex: Int

@@ -106,8 +106,7 @@ data class LipinColors(
     val sleepHours: Color,
     val officeIn: Color,
     val officeOut: Color,
-    val happy: Color,
-    val se: Color,
+    val lns: Color,
     /** For telling categories and payment modes apart. The first eight pass the colour-blind check in this order. */
     val series: List<Color>,
 )
@@ -126,8 +125,7 @@ private val LightLipin = LipinColors(
     sleepHours = Color(0xFF7A4DD8),
     officeIn = Color(0xFF0E9384),
     officeOut = Color(0xFFD6336C),
-    happy = Color(0xFFFFE3A8),
-    se = Color(0xFFCDE9FB),
+    lns = Color(0xFFFFE3A8),
     series = listOf(
         Color(0xFF4F5BD5), Color(0xFF0E9384), Color(0xFFC77700), Color(0xFFD6336C),
         Color(0xFF7A4DD8), Color(0xFF3C8F3C), Color(0xFF1C7EC2), Color(0xFFB8478F),
@@ -150,8 +148,7 @@ private val DarkLipin = LipinColors(
     sleepHours = Color(0xFFA583F0),
     officeIn = Color(0xFF2BB3A1),
     officeOut = Color(0xFFE8608C),
-    happy = Color(0xFF5A4413),
-    se = Color(0xFF174460),
+    lns = Color(0xFF5A4413),
     series = listOf(
         Color(0xFF8390F5), Color(0xFF2BB3A1), Color(0xFFD18B1F), Color(0xFFE8608C),
         Color(0xFFA583F0), Color(0xFF5BAE5B), Color(0xFF4A9FE0), Color(0xFFD070AD),

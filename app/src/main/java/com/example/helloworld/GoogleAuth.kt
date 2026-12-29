@@ -18,7 +18,7 @@ class GoogleAuth(context: Context) {
         .build()
 
     /**
-     * Calendar access, asked for separately and only when first needed (saving a happy day):
+     * Calendar access, asked for separately and only when first needed (saving an LNS day):
      * the names of your calendars, and events on calendars you own.
      */
     val calendarRequest: AuthorizationRequest = AuthorizationRequest.builder()

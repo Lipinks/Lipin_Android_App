@@ -21,7 +21,7 @@ import java.time.LocalTime
 /**
  * Saves a widget tap to the sheet in the background. It reads the day's row first: if that time
  * is already filled it leaves it alone, otherwise it writes just that one cell. Either way the
- * widget then shows the sheet's real times and the year's "Days without 😃" bar. Without
+ * widget then shows the sheet's real times and the year's "Days without ⏳" bar. Without
  * internet it waits, and saves the time you tapped (not the time it finally runs) once you're
  * back online.
  */
@@ -35,7 +35,7 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val context = applicationContext
         val failed = if (field == null) "Couldn't refresh" else "Not saved"
 
-        // The app asks for a refresh when 😃 changes; skip it if there's no widget to update.
+        // The app asks for a refresh when ⏳ changes; skip it if there's no widget to update.
         if (field == null && !WidgetState.hasWidgets(context)) return Result.success()
 
         try {
@@ -75,11 +75,11 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     /**
-     * Reads the year's 😃 column for the "Days without 😃" bar. The time is already saved by now,
+     * Reads the year's ⏳ column for the "Days without ⏳" bar. The time is already saved by now,
      * so a failure here only keeps the bar as it was.
      */
-    private suspend fun loadStreak(repository: RoutineRepository, date: LocalDate): NonHappyStreak? = try {
-        NonHappyStreak.of(repository.loadHappyDates(), date)
+    private suspend fun loadStreak(repository: RoutineRepository, date: LocalDate): LnsStreak? = try {
+        LnsStreak.of(repository.loadLnsDates(), date)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

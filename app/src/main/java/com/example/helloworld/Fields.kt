@@ -3,9 +3,11 @@ package com.example.helloworld
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -54,7 +57,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -254,6 +264,43 @@ fun ToggleTile(
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(4.dp))
             TickCircle(checked, size = 20.dp)
+        }
+    }
+}
+
+/** A sand clock and the tick in its lower half, drawn in a 24 by 32 box. */
+private const val HOURGLASS = "M5,3V7.5C5,12 10.2,13.4 10.2,16C10.2,18.6 5,20 5,24.5V29H19V24.5C19,20 13.8,18.6 13.8,16C13.8,13.4 19,12 19,7.5V3Z"
+private const val HOURGLASS_ENDS = "M3,2.5H21M3,29.5H21"
+private const val HOURGLASS_TICK = "M8.7,24.3l2.4,2.4l4.3,-4.6"
+
+/** A checkbox shaped like a sand clock: an empty outline, or filled with a tick. [description] is only read out. */
+@Composable
+fun HourglassCheckbox(description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val line by animateColorAsState(if (checked) colors.primary else colors.outline, label = "sand clock")
+    val fill by animateColorAsState(if (checked) colors.primary else colors.surfaceVariant, label = "sand clock fill")
+    val mark by animateColorAsState(if (checked) colors.onPrimary else Color.Transparent, label = "sand clock tick")
+    val (glass, ends, check) = remember { listOf(HOURGLASS, HOURGLASS_ENDS, HOURGLASS_TICK).map { PathParser().parsePathString(it).toPath() } }
+    val tick = rememberTick()
+    Box(
+        modifier = modifier
+            .size(width = 56.dp, height = FIELD_HEIGHT)
+            .clip(TILE_SHAPE)
+            .toggleable(checked, role = Role.Checkbox) {
+                tick()
+                onCheckedChange(it)
+            }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(width = 36.dp, height = 48.dp)) {
+            fun stroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            scale(size.width / 24f, size.height / 32f, pivot = Offset.Zero) {
+                drawPath(glass, fill)
+                drawPath(glass, line, style = stroke(1.6f))
+                drawPath(ends, line, style = stroke(2.4f))
+                drawPath(check, mark, style = stroke(2f))
+            }
         }
     }
 }

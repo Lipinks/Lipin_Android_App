@@ -63,12 +63,12 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** The year is loaded anyway, so the widget's "Days without 😃" bar gets the same numbers. */
+    /** The year is loaded anyway, so the widget's "Days without ⏳" bar gets the same numbers. */
     private suspend fun showStreakOnWidget(records: List<DayRecord>) {
         val today = SheetConfig.logicalDate()
-        val happyDates = records.filter { it.happy }.map { it.date }.toSet()
+        val lnsDates = records.filter { it.lns }.map { it.date }.toSet()
         try {
-            WidgetState.showStreak(getApplication(), today, NonHappyStreak.of(happyDates, today))
+            WidgetState.showStreak(getApplication(), today, LnsStreak.of(lnsDates, today))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

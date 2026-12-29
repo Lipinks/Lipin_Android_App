@@ -68,7 +68,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     var calendarConsent by mutableStateOf<PendingIntent?>(null)
         private set
 
-    /** The happy-day change waiting for calendar access: the date, and whether it's happy now. */
+    /** The LNS change waiting for calendar access: the date, and whether it's ticked now. */
     private var pendingCalendarSync: Pair<LocalDate, Boolean>? = null
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
@@ -278,11 +278,11 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
                 updateWidget(forDate, toSave)
                 val count = changes.size
                 messageChannel.send("Saved $count change${if (count == 1) "" else "s"} to your sheet ✓")
-                // Ticking or unticking 😃 Happy day adds or removes its event in Hollywood movie day,
-                // and changes the widget's "Days without 😃" bar.
-                if (RoutineField.HAPPY in changes) {
+                // Ticking or unticking ⏳ LNS adds or removes its event in Hollywood movie day,
+                // and changes the widget's "Days without ⏳" bar.
+                if (RoutineField.LNS in changes) {
                     refreshWidgetStreak()
-                    syncCalendar(forDate, toSave.isChecked(RoutineField.HAPPY))
+                    syncCalendar(forDate, toSave.isChecked(RoutineField.LNS))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -295,18 +295,18 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Updates the calendar for [date], first asking for calendar access if Google needs that. */
-    private suspend fun syncCalendar(date: LocalDate, happy: Boolean) {
+    private suspend fun syncCalendar(date: LocalDate, lns: Boolean) {
         try {
             val result = googleAuth.client.authorize(googleAuth.calendarRequest).await()
             val token = result.accessToken
             if (result.hasResolution() || token == null) {
                 val consent = result.pendingIntent
                     ?: throw IllegalStateException("Google didn't offer calendar access. Try saving the day again.")
-                pendingCalendarSync = date to happy
+                pendingCalendarSync = date to lns
                 calendarConsent = consent
                 return
             }
-            updateCalendar(token, date, happy)
+            updateCalendar(token, date, lns)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -341,8 +341,8 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun updateCalendar(token: String, date: LocalDate, happy: Boolean) {
-        when (HappyDayCalendar(CalendarApi(token)).sync(date, happy)) {
+    private suspend fun updateCalendar(token: String, date: LocalDate, lns: Boolean) {
+        when (LnsCalendar(CalendarApi(token)).sync(date, lns)) {
             CalendarChange.ADDED -> messageChannel.send("${CalendarConfig.EVENT_TITLE} added to ${CalendarConfig.CALENDAR_NAME} ✓")
             CalendarChange.REMOVED -> messageChannel.send("${CalendarConfig.EVENT_TITLE} removed from ${CalendarConfig.CALENDAR_NAME}")
             CalendarChange.ALREADY_THERE, CalendarChange.NOTHING_TO_REMOVE -> Unit
@@ -390,7 +390,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** Asks the widget to re-read the year's 😃 column, in the background. */
+    /** Asks the widget to re-read the year's ⏳ column, in the background. */
     private fun refreshWidgetStreak() {
         val today = SheetConfig.logicalDate()
         if (!SheetConfig.isInRange(today)) return
