@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
+import java.time.LocalTime
 
 sealed interface AuthState {
     data object Checking : AuthState
@@ -67,6 +68,14 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     /** Set when Google needs you to allow calendar access. The screen opens it. */
     var calendarConsent by mutableStateOf<PendingIntent?>(null)
         private set
+
+    /** Today's Office in, just saved, while Lipin asks whether to tell your family. */
+    var reachedOffice by mutableStateOf<LocalTime?>(null)
+        private set
+
+    fun onFamilyAnswered() {
+        reachedOffice = null
+    }
 
     /** The LNS change waiting for calendar access: the date, and whether it's ticked now. */
     private var pendingCalendarSync: Pair<LocalDate, Boolean>? = null
@@ -279,6 +288,12 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
                 updateWidget(forDate, toSave)
                 val count = changes.size
                 messageChannel.send("Saved $count change${if (count == 1) "" else "s"} to your sheet ✓")
+                val officeIn = toSave.time(RoutineField.OFFICE_IN)
+                if (FamilyMessage.isNews(forDate, SheetConfig.logicalDate(), before = ready.original.time(RoutineField.OFFICE_IN), after = officeIn) &&
+                    AppSettings.familyMessage(getApplication()).isNotBlank()
+                ) {
+                    reachedOffice = officeIn
+                }
                 // Ticking or unticking ⏳ LNS adds or removes its event in Hollywood movie day,
                 // and changes the widget's "Days without ⏳" bar.
                 if (RoutineField.LNS in changes) {

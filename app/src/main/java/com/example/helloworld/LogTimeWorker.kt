@@ -52,17 +52,20 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             }
             var entry = loaded.entry
             var message: String? = null
+            var reachedOffice = false
             if (field != null && time != null) {
                 val existing = entry.time(field)
                 if (existing == null) {
                     entry = entry.withTime(field, time)
                     repository.save(date, entry, listOf(field))
+                    reachedOffice = field == RoutineField.OFFICE_IN && FamilyMessage.isNews(date, SheetConfig.logicalDate(), existing, time)
                 } else {
                     message = alreadyMessage(field, existing)
                 }
             }
             val streak = loadStreak(repository, date)
             WidgetState.finish(context, date, field, WidgetState.FIELDS.associateWith { entry.time(it) }, message, streak)
+            if (reachedOffice && time != null) offerToTellFamily(time)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -84,6 +87,15 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         throw e
     } catch (e: Exception) {
         null
+    }
+
+    /** The time is already saved, so a failure here must not say otherwise on the widget. */
+    private fun offerToTellFamily(time: LocalTime) {
+        try {
+            FamilyNotification.show(applicationContext, time)
+        } catch (e: Exception) {
+            // The question is extra.
+        }
     }
 
     /** Only used on Android 11 and older, which show a brief notification while saving. */

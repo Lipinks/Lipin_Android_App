@@ -12,6 +12,8 @@ object AppSettings {
     private const val NO_WORK_LEFT = "no_work_left_until"
 
     /** Has the list's length in it, so a longer list goes to the sheet again for the days already there. */
+    private const val FAMILY_MESSAGE = "family_message"
+    private const val ASKED_NOTIFICATIONS = "asked_notifications"
     private const val SCREEN_TIME_SAVED = "screen_time_top_${ScreenTime.TOP}_saved_until"
     private const val SCREEN_TIME_PROBLEM = "screen_time_problem"
 
@@ -49,6 +51,20 @@ object AppSettings {
 
     fun setScreenTimeProblem(context: Context, problem: String) {
         prefs(context).edit().putString(SCREEN_TIME_PROBLEM, problem).apply()
+    }
+
+    /** What to tell your family when you reach the office, or empty not to be asked. */
+    fun familyMessage(context: Context): String = prefs(context).getString(FAMILY_MESSAGE, null) ?: FamilyMessage.DEFAULT
+
+    fun setFamilyMessage(context: Context, message: String) {
+        prefs(context).edit().putString(FAMILY_MESSAGE, message).apply()
+    }
+
+    /** Whether Android's "allow notifications?" has been shown. It's only asked once by itself. */
+    fun askedNotifications(context: Context): Boolean = prefs(context).getBoolean(ASKED_NOTIFICATIONS, false)
+
+    fun setAskedNotifications(context: Context) {
+        prefs(context).edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

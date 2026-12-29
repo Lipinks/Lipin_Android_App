@@ -1,5 +1,8 @@
 package com.example.helloworld
 
+import android.app.NotificationManager
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -35,7 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
 
 /** Opens Others from any page's header. Provided by the signed-in app. */
@@ -65,13 +71,10 @@ fun OthersScreen(snackbar: SnackbarHostState, onOpenMovies: () -> Unit, onClose:
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             LinkRow(LipinIcons.Movies, "Movies", "A calendar of the movies and shows you watched", onOpenMovies)
+            GroupTitle("Family")
+            FamilyCard()
             if (lock != null) {
-                Text(
-                    text = "Security",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, top = 10.dp),
-                )
+                GroupTitle("Security")
                 SwitchRow(
                     emoji = "🔒",
                     title = "Fingerprint unlock",
@@ -96,6 +99,48 @@ fun OthersScreen(snackbar: SnackbarHostState, onOpenMovies: () -> Unit, onClose:
                 "Movie posters and search come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.",
                 Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun GroupTitle(text: String) = Text(
+    text = text,
+    style = MaterialTheme.typography.titleSmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(start = 4.dp, top = 10.dp),
+)
+
+/** The message for your family, saved as you type. */
+@Composable
+private fun FamilyCard() {
+    val context = LocalContext.current
+    var message by remember { mutableStateOf(AppSettings.familyMessage(context)) }
+    var canNotify by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        canNotify = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
+    AppCard {
+        LabelledTextField(
+            label = "Message when you reach office",
+            value = message,
+            onValueChange = {
+                message = it
+                AppSettings.setFamilyMessage(context, it)
+            },
+        )
+        Note(
+            "After you save today's Office in, Lipin offers to open Arattai with this, ready for your family group. ${FamilyMessage.TIME} becomes the time. " +
+                "Leave it empty to stop being asked."
+        )
+        if (!canNotify && message.isNotBlank()) {
+            Note("Notifications are off, so Lipin can't ask when you use the widget.")
+            FilledTonalButton(
+                onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                },
+            ) { Text("Allow notifications") }
         }
     }
 }

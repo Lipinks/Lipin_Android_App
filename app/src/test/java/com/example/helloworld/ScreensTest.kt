@@ -31,6 +31,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
@@ -547,6 +548,32 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         compose.waitForIdle()
         assertEquals("Better Call Saul S06E07, Home video", routine.entry.text(RoutineField.MOVIES))
         assertEquals(listOf("https://www.imdb.com/title/tt3032476/", null), routine.entry.movies.map { it.link })
+    }
+
+    @Test
+    fun tellFamily() {
+        open()
+        compose.onNodeWithText("Tell family").assertDoesNotExist()
+        routine.put("reachedOffice", java.time.LocalTime.of(9, 42))
+        compose.waitForIdle()
+        compose.onNodeWithText("Reached office, 9:42 AM 👍").assertIsDisplayed()
+        shoot("23-tell-family")
+        tap("Not now")
+        compose.waitForIdle()
+        compose.onNodeWithText("Tell family").assertDoesNotExist()
+
+        // In your own words, from Others. Arattai isn't on this phone, so Lipin says so.
+        compose.onNodeWithContentDescription("Others").performClick()
+        compose.onNodeWithContentDescription("Message when you reach office").performScrollTo().performTextReplacement("Reached at {time}")
+        shoot("23-family-message")
+        shadowOf(compose.activity.application).checkActivities(true)
+        routine.put("reachedOffice", java.time.LocalTime.of(9, 42))
+        compose.waitForIdle()
+        compose.onNodeWithText("Reached at 9:42 AM").assertIsDisplayed()
+        tap("Tell family")
+        compose.waitForIdle()
+        compose.onNodeWithText(FamilyMessage.NOT_INSTALLED).assertIsDisplayed()
+        assertEquals(null, routine.reachedOffice)
     }
 
     @Test

@@ -1,6 +1,9 @@
 package com.example.helloworld
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -67,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -177,6 +181,21 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     listOf(dayViewModel.messages, expenseViewModel.messages, taskViewModel.messages, wardrobe.messages).forEach { messages ->
         LaunchedEffect(messages) { messages.collect { snackbar.showSnackbar(it) } }
     }
+
+    val context = LocalContext.current
+    dayViewModel.reachedOffice?.let { time ->
+        val message = FamilyMessage.text(AppSettings.familyMessage(context), time)
+        TellFamilyDialog(
+            time = time,
+            message = message,
+            onTell = {
+                dayViewModel.onFamilyAnswered()
+                if (!openArattai(context, message)) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
+            },
+            onDismiss = dayViewModel::onFamilyAnswered,
+        )
+    }
+    AskForNotifications()
 
     // Google's "allow Drive access" page, the first time the outfit photos are backed up.
     val driveConsentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -307,6 +326,20 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
         ) { data ->
             Snackbar(data, shape = RoundedCornerShape(16.dp))
         }
+    }
+}
+
+/** Android asks once whether Lipin may show notifications, if you use the widget: it can only ask about your family that way. */
+@Composable
+private fun AskForNotifications() {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || AppSettings.askedNotifications(context)) return@LaunchedEffect
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return@LaunchedEffect
+        if (AppSettings.familyMessage(context).isBlank() || !WidgetState.hasWidgets(context)) return@LaunchedEffect
+        AppSettings.setAskedNotifications(context)
+        ask.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
 

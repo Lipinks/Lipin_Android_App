@@ -10,7 +10,12 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- "Tell your family group you've reached?" after Office in is saved from the widget. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <queries>
+        <!-- "Tell family" opens Arattai with the message. -->
+        <package android:name="com.aratai.chat" />
         <!-- The IMDb button opens titles there. -->
         <package android:name="com.imdb.mobile" />
         <!-- The names of your apps, and which one is the home screen, for "Top apps". -->
@@ -39,6 +44,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Opens Arattai from the "Tell family" notification, in a task of its own so Lipin doesn't come up behind it. -->
+        <activity
+            android:name=".TellFamilyActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- The "Lipin · Today" home-screen widget. -->
         <receiver
