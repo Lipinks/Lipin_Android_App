@@ -109,6 +109,7 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     fun startOnce() {
         if (started) return
         started = true
+        ScreenTimeWorker.schedule(getApplication())
         if (AppSettings.wasSignedIn(getApplication())) {
             // You were signed in last time, so open the day straight away. If Google wants you to
             // sign in again, loading the day finds out.

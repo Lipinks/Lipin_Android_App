@@ -115,6 +115,7 @@ abstract class ScreensTest(private val theme: String) {
         models[AnalyticsViewModel::class.java].apply {
             holdLoading("job")
             put("state", AnalyticsState.Ready(SampleData.records))
+            readScreenTime = { SampleData.screenTime }
         }
         expenses = models[ExpenseViewModel::class.java].apply {
             holdLoading("loadJob")
@@ -238,6 +239,28 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         tap("Analytics")
         shoot("05-analytics")
         repeat(4) { scroll(); shoot("05-analytics-${it + 2}") }
+    }
+
+    /** Asks for "Usage access" first, then lists the apps; other months don't show today's. */
+    @Test
+    fun topAppsToday() {
+        val analytics = ViewModelProvider(compose.activity)[AnalyticsViewModel::class.java]
+        analytics.readScreenTime = { ScreenTimeState.NotAllowed }
+        open()
+        tap("Analytics")
+        until { analytics.screenTime != null }
+        compose.onNodeWithText("Allow").performScrollTo().assertIsDisplayed()
+        shoot("21-top-apps-ask")
+        analytics.put("screenTime", SampleData.screenTime)
+        compose.waitForIdle()
+        compose.onNodeWithText("Free Fire", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("58m", substring = true).assertIsDisplayed()
+        shoot("21-top-apps")
+        analytics.put("screenTime", ScreenTimeState.Ready(emptyList(), problem = "No internet connection."))
+        shoot("21-top-apps-empty")
+        analytics.selectMonth(java.time.YearMonth.of(2026, 6))
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Top apps today").assertCountEquals(0)
     }
 
     @Test

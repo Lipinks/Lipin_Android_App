@@ -2,6 +2,7 @@ package com.example.helloworld
 
 import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
+import java.time.LocalDate
 
 /** Settings kept on this phone. */
 object AppSettings {
@@ -9,6 +10,8 @@ object AppSettings {
     private const val FINGERPRINT_UNLOCK = "fingerprint_unlock"
     private const val SIGNED_IN = "signed_in"
     private const val NO_WORK_LEFT = "no_work_left_until"
+    private const val SCREEN_TIME_SAVED = "screen_time_saved_until"
+    private const val SCREEN_TIME_PROBLEM = "screen_time_problem"
 
     /** On unless you've turned it off in Others. */
     fun isLockEnabled(context: Context): Boolean = prefs(context).getBoolean(FINGERPRINT_UNLOCK, true)
@@ -29,6 +32,21 @@ object AppSettings {
 
     fun setNoWorkLeftUntil(context: Context, epochDay: Long) {
         prefs(context).edit().putLong(NO_WORK_LEFT, epochDay).apply()
+    }
+
+    /** The last day whose top apps went to the sheet, or null if none has yet. */
+    fun screenTimeSavedUntil(context: Context): LocalDate? =
+        prefs(context).getLong(SCREEN_TIME_SAVED, Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }?.let(LocalDate::ofEpochDay)
+
+    fun setScreenTimeSaved(context: Context, until: LocalDate) {
+        prefs(context).edit().putLong(SCREEN_TIME_SAVED, until.toEpochDay()).remove(SCREEN_TIME_PROBLEM).apply()
+    }
+
+    /** Why the last try to save top apps failed, or null if it didn't. */
+    fun screenTimeProblem(context: Context): String? = prefs(context).getString(SCREEN_TIME_PROBLEM, null)
+
+    fun setScreenTimeProblem(context: Context, problem: String) {
+        prefs(context).edit().putString(SCREEN_TIME_PROBLEM, problem).apply()
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

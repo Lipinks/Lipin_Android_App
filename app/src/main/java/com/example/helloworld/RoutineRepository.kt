@@ -298,6 +298,37 @@ class RoutineRepository(private val api: SheetsApi) {
         }.toSet()
     }
 
+    /**
+     * Fills in the top apps of [days] in column AE ("Top Apps"). A day that already has something
+     * there keeps it, and a date without a row is skipped.
+     */
+    suspend fun saveTopApps(days: Map<LocalDate, String>) {
+        if (days.isEmpty()) return
+        val tab = SheetConfig.TAB_NAME
+        val column = ScreenTime.COLUMN
+        val reply = api.batchGetValues(
+            listOf("${quote(tab)}!A:A", "${quote(tab)}!$column:$column"),
+            "majorDimension" to "COLUMNS",
+            "valueRenderOption" to "UNFORMATTED_VALUE",
+            "dateTimeRenderOption" to "SERIAL_NUMBER",
+        )
+        val ranges = reply.optJSONArray("valueRanges")
+        fun cells(index: Int): JSONArray? = ranges?.optJSONObject(index)?.optJSONArray("values")?.optJSONArray(0)
+        val dates = cells(0) ?: return
+        val filled = cells(1)
+        val heading = filled?.opt(0)?.toString()?.trim().orEmpty()
+        if (!heading.equals(ScreenTime.HEADER, ignoreCase = true)) {
+            throw wrongHeading(tab, column, heading, ScreenTime.HEADER, "each day's most used apps", "ScreenTime.kt")
+        }
+        val data = JSONArray()
+        for (i in 1 until dates.length()) {
+            val apps = days[dateOf(dates.opt(i))] ?: continue
+            if (!filled?.opt(i)?.toString().isNullOrBlank()) continue
+            data.put(JSONObject().put("range", "${quote(tab)}!$column${i + 1}").put("values", JSONArray().put(JSONArray().put(apps))))
+        }
+        if (data.length() > 0) api.batchUpdateValues(JSONObject().put("valueInputOption", "RAW").put("data", data))
+    }
+
     /** Returns the 1-based row whose column A holds [date], after checking the tab's headings. */
     private suspend fun findRow(tab: String, date: LocalDate): Int? = findRows(tab, setOf(date))[date]
 
@@ -331,11 +362,15 @@ class RoutineRepository(private val api: SheetsApi) {
         }
     }
 
-    private fun wrongHeading(tab: String, field: RoutineField, actual: String) = SheetLayoutException(
-        "Column ${field.column} in the '$tab' tab is headed \"$actual\", but the app " +
-            "expects \"${field.header}\" (${field.label}). Nothing was read or changed. " +
-            "Update RoutineFields.kt to match the sheet."
-    )
+    private fun wrongHeading(tab: String, field: RoutineField, actual: String) =
+        wrongHeading(tab, field.column, actual, field.header, field.label, "RoutineFields.kt")
+
+    private fun wrongHeading(tab: String, column: String, actual: String, expected: String, label: String, file: String) =
+        SheetLayoutException(
+            "Column $column in the '$tab' tab is headed \"$actual\", but the app " +
+                "expects \"$expected\" ($label). Nothing was read or changed. " +
+                "Update $file to match the sheet."
+        )
 
     private fun sheetValue(entry: DayEntry, field: RoutineField): Any = when (field.kind) {
         // Sheets stores a time as a fraction of a day: 6:00 AM = 0.25. An empty string clears the cell.

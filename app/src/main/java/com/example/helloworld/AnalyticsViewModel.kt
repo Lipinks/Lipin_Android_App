@@ -7,8 +7,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.YearMonth
 
 sealed interface AnalyticsState {
@@ -34,6 +37,26 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** Today's most used apps, or null until they've been read. */
+    var screenTime by mutableStateOf<ScreenTimeState?>(null)
+        private set
+
+    /** Reads them from the phone. Tests give their own. */
+    internal var readScreenTime: () -> ScreenTimeState = {
+        val log = UsageLog(application)
+        if (!log.allowed) {
+            ScreenTimeState.NotAllowed
+        } else {
+            val today = LocalDate.now()
+            ScreenTimeState.Ready(
+                // From yesterday, so an app that was open at midnight counts.
+                apps = log.topApps(log.events(today.minusDays(1)), today),
+                savedUntil = AppSettings.screenTimeSavedUntil(application),
+                problem = AppSettings.screenTimeProblem(application),
+            )
+        }
+    }
+
     private val googleAuth = GoogleAuth(application)
     private var job: Job? = null
 
@@ -43,6 +66,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** Fetches the latest data. Called each time you land on the Analytics tab, so new entries show up. */
     fun reload() {
+        loadScreenTime()
         if (job?.isActive == true) return
         refreshing = true
         job = viewModelScope.launch {
@@ -60,6 +84,23 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
             } finally {
                 refreshing = false
             }
+        }
+    }
+
+    /** Reads today's top apps again. Also called when you come back to the app, maybe from allowing it. */
+    fun loadScreenTime() {
+        viewModelScope.launch {
+            val before = screenTime
+            val now = try {
+                withContext(Dispatchers.IO) { readScreenTime() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch // The card is extra: keep what it showed.
+            }
+            screenTime = now
+            // Just allowed: save the days the phone still remembers, and start the nightly saving.
+            if (before !is ScreenTimeState.Ready && now is ScreenTimeState.Ready) ScreenTimeWorker.schedule(getApplication())
         }
     }
 

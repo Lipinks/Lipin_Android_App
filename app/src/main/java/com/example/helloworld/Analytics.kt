@@ -215,6 +215,13 @@ fun formatRun(run: DayRun): String = when {
     else -> "${run.start.format(RUN_DAY)} – ${run.end.format(RUN_DAY)}"
 }
 
+/** 567 → "9h 27m", short enough for three to a row. */
+fun Int?.asDuration(): String = when {
+    this == null -> "–"
+    this < 60 -> "${this}m"
+    else -> "${this / 60}h ${"%02d".format(this % 60)}m"
+}
+
 /** 50 → "50 min", 485 → "8 h 05 min". */
 fun formatDuration(minutes: Int): String =
     if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(minutes % 60)} min"

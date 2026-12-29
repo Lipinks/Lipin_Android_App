@@ -37,7 +37,8 @@ object MultiChoice {
  * never writes into a tab whose columns are laid out differently (like "DR 2025").
  *
  * Columns M, Q, T, U and AA hold formulas and are deliberately not listed here. LNS days
- * are the TRUE days of column AD ("LNS").
+ * are the TRUE days of column AD ("LNS"). Column AE ("Top Apps") is filled in by
+ * [ScreenTimeWorker], not in the form.
  */
 enum class RoutineField(
     val label: String,

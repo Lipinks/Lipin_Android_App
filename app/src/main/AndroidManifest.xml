@@ -1,12 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Needed to talk to Google Sheets over the internet. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- The IMDb button opens titles there. -->
+    <!-- Screen time for "Top apps". You turn it on yourself, under Usage access in the phone's settings. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
     <queries>
+        <!-- The IMDb button opens titles there. -->
         <package android:name="com.imdb.mobile" />
+        <!-- The names of your apps, and which one is the home screen, for "Top apps". -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application

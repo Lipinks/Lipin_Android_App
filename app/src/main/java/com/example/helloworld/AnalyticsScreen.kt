@@ -1,5 +1,10 @@
 package com.example.helloworld
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,9 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 import java.time.YearMonth
@@ -42,11 +52,16 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.flow.map
 
-private val LAST_LNS_DATE = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
+private val SHORT_DAY = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
 
 /** Month-by-month charts and summaries, read from the DR 2026 tab. Never changes the sheet. */
 @Composable
 fun AnalyticsScreen(viewModel: AnalyticsViewModel) {
+    // Coming back from the phone's settings, or later in the day, shows the latest.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.loadScreenTime()
+        onPauseOrDispose {}
+    }
     PageFrame(
         header = {
             PageHeader(
@@ -74,14 +89,16 @@ fun AnalyticsScreen(viewModel: AnalyticsViewModel) {
                 val stats = remember(state.records, month) {
                     MonthStats(month, state.records, SheetConfig.logicalToday())
                 }
-                AnalyticsContent(stats = stats, error = viewModel.error)
+                // Today's apps belong to this month's page.
+                val screenTime = viewModel.screenTime.takeIf { month == YearMonth.from(SheetConfig.logicalToday()) }
+                AnalyticsContent(stats, viewModel.error, screenTime)
             }
         }
     }
 }
 
 @Composable
-private fun AnalyticsContent(stats: MonthStats, error: String?) {
+private fun AnalyticsContent(stats: MonthStats, error: String?, screenTime: ScreenTimeState?) {
     val monthName = stats.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
     val lipin = MaterialTheme.lipin
     LazyColumn(
@@ -91,6 +108,7 @@ private fun AnalyticsContent(stats: MonthStats, error: String?) {
     ) {
         if (error != null) item(key = "error") { ErrorBanner(error) }
         item(key = "averages") { Averages(stats) }
+        if (screenTime != null) item(key = "top apps") { TopAppsCard(screenTime) }
         item(key = "wake up", contentType = "chart") { ChartCard("⏰", "Wake-up time", stats.wakeUp, stats.month, lipin.wakeUp) }
         item(key = "sleep", contentType = "chart") { ChartCard("🌙", "Sleep time", stats.sleep, stats.month, lipin.sleep) }
         item(key = "sleep hours", contentType = "chart") {
@@ -129,11 +147,56 @@ private fun Averages(stats: MonthStats) {
     }
 }
 
-/** 567 → "9h 27m", short enough for three to a row. */
-private fun Int?.asDuration(): String = when {
-    this == null -> "–"
-    this < 60 -> "${this}m"
-    else -> "${this / 60}h ${"%02d".format(this % 60)}m"
+/** Today's three most used apps, with bars against the longest. Asks for "Usage access" until it's on. */
+@Composable
+private fun TopAppsCard(state: ScreenTimeState) {
+    Section("📱", "Top apps today") {
+        when (state) {
+            ScreenTimeState.NotAllowed -> {
+                val context = LocalContext.current
+                Text(
+                    text = "To show your screen time, Lipin needs “Usage access”. Tap Allow and turn it on for Lipin.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                FilledTonalButton(onClick = { openUsageAccess(context) }) { Text("Allow") }
+            }
+            is ScreenTimeState.Ready -> {
+                if (state.apps.isEmpty()) Text("Nothing for a minute or more yet.", style = MaterialTheme.typography.bodyMedium)
+                state.apps.forEach { app -> TopAppRow(app, longest = state.apps.first().minutes) }
+                Note(
+                    when {
+                        state.problem != null -> "Not saved to your sheet: ${state.problem}"
+                        state.savedUntil != null -> "Saved to your sheet up to ${state.savedUntil.format(SHORT_DAY)}"
+                        else -> "Each day's top ${ScreenTime.TOP} goes to your sheet after midnight"
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopAppRow(app: AppTime, longest: Int) {
+    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Text(app.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.34f))
+        Spacer(Modifier.width(10.dp))
+        ShareLine(app.minutes.toFloat() / longest, MaterialTheme.colorScheme.primary, Modifier.weight(0.42f), height = 10.dp)
+        Text(app.minutes.asDuration(), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(0.24f))
+    }
+}
+
+/** Opens the phone's "Usage access" page: Lipin's own where the phone has one, otherwise the list of apps. */
+private fun openUsageAccess(context: Context) {
+    val list = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+    val own = Intent(list).setData(Uri.fromParts("package", context.packageName, null))
+    for (page in listOf(own, list)) {
+        try {
+            context.startActivity(page)
+            return
+        } catch (e: ActivityNotFoundException) {
+            // Try the next one.
+        }
+    }
 }
 
 /** The selected month as a calendar (Monday first): LNS days are marked ⏳. */
@@ -253,7 +316,7 @@ private fun LnsCard(stats: MonthStats, monthName: String) {
                     0L -> "is LNS"
                     else -> "since your last LNS"
                 },
-                note = last?.let { "Last: ${it.format(LAST_LNS_DATE)}" },
+                note = last?.let { "Last: ${it.format(SHORT_DAY)}" },
                 modifier = Modifier.weight(1f),
             )
             LnsFigure(

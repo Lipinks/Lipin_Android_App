@@ -52,6 +52,11 @@ object SampleData {
         .withText(RoutineField.GAME, "Festival")
         .withText(RoutineField.T_SHIRT, "Mustard")
 
+    val screenTime = ScreenTimeState.Ready(
+        listOf(AppTime("Microsoft Outlook", 72), AppTime("Free Fire", 58), AppTime("Chrome", 19)),
+        savedUntil = today.minusDays(1),
+    )
+
     /** The last 7 days and today, three of them with something missing. */
     val recentDays: List<DayProgress> = (7L downTo 0L).map { ago ->
         val date = today.minusDays(ago)
