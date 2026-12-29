@@ -212,7 +212,7 @@ class RoutineRepository(private val api: SheetsApi) {
                 snacksTo = timeOfValue(raw(RoutineField.SNACKS_TO)),
                 cycling = isTrueValue(raw(RoutineField.CYCLING)),
                 book = isTrueValue(raw(RoutineField.BOOK)),
-                // LNS days are the ticked days of column AD ("M").
+                // LNS days are the ticked days of column AD ("LNS").
                 lns = isTrueValue(raw(RoutineField.LNS)),
             )
         }
@@ -277,7 +277,7 @@ class RoutineRepository(private val api: SheetsApi) {
         }.toMap()
     }
 
-    /** The 2026 dates whose ⏳ (column AD, "M") is ticked, for the widget's bar. One small read. */
+    /** The 2026 dates whose ⏳ (column AD, "LNS") is ticked, for the widget's bar. One small read. */
     suspend fun loadLnsDates(): Set<LocalDate> {
         val tab = SheetConfig.TAB_NAME
         val lns = RoutineField.LNS.column

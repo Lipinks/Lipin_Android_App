@@ -37,7 +37,7 @@ object MultiChoice {
  * never writes into a tab whose columns are laid out differently (like "DR 2025").
  *
  * Columns M, Q, T, U and AA hold formulas and are deliberately not listed here. LNS days
- * are the TRUE days of column AD ("M").
+ * are the TRUE days of column AD ("LNS").
  */
 enum class RoutineField(
     val label: String,
@@ -64,7 +64,7 @@ enum class RoutineField(
     SLEEP("Sleep", "H", "Sleep", FieldKind.TIME),
     REMARKS("Remarks", "AB", "Remarks (if any)", FieldKind.TEXT),
     MOVIES("Movies / Series", "AC", "Movies\\Series", FieldKind.TEXT),
-    LNS("LNS", "AD", "M", FieldKind.CHECK);
+    LNS("LNS", "AD", "LNS", FieldKind.CHECK);
 
     /** 0-based column number: A = 0, B = 1, ..., AA = 26. */
     val columnIndex: Int

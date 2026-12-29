@@ -5,7 +5,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** LNS days come from column AD ("M"). */
+/** LNS days come from column AD ("LNS"). */
 class MonthStatsTest {
 
     private fun day(dayOfMonth: Int, month: Int = 11, lns: Boolean = false) = DayRecord(

@@ -21,7 +21,7 @@ data class DayRecord(
     val snacksTo: LocalTime?,
     val cycling: Boolean,
     val book: Boolean,
-    /** Column AD ("M") is ticked. */
+    /** Column AD ("LNS") is ticked. */
     val lns: Boolean,
 )
 
