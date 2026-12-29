@@ -16,7 +16,7 @@ object CalendarConfig {
 
     /**
      * A hidden tag on each event the app creates, holding its date, so it can find it again. It keeps
-     * its first name, from when these were "lns days": the events already there carry it.
+     * its first name, from when these were "happy days": the events already there carry it.
      */
     const val DATE_PROPERTY = "lipinHappyDay"
 }
@@ -65,7 +65,7 @@ class CalendarApi(private val accessToken: String) {
 }
 
 /**
- * Keeps the Hollywood movie day calendar in step with column M: one all-day ⏳ event on each
+ * Keeps the Hollywood movie day calendar in step with the LNS column: one all-day ⏳ event on each
  * LNS day you save, and none on days you untick. Only touches events the app created.
  */
 class LnsCalendar(private val api: CalendarApi) {

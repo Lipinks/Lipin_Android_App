@@ -142,7 +142,7 @@ class MonthStats(val month: YearMonth, records: List<DayRecord>, today: LocalDat
         (office - lunch - snacks).takeIf { it > 0 }
     }.averageOrNull()
 
-    /** Longest stretch of days from [from] to [to] where column M isn't ticked. Ties keep the earliest. */
+    /** Longest stretch of days from [from] to [to] where LNS isn't ticked. Ties keep the earliest. */
     private fun longestRunWithoutLns(from: LocalDate, to: LocalDate): DayRun? {
         var best: DayRun? = null
         var runStart: LocalDate? = null
