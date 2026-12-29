@@ -2,6 +2,7 @@ package com.example.helloworld
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -46,6 +48,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -59,6 +62,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import java.time.LocalTime
 
 /** Fingerprint unlock, turned on. */
 private object LockOn : AppLockSettings {
@@ -550,30 +554,71 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         assertEquals(listOf("https://www.imdb.com/title/tt3032476/", null), routine.entry.movies.map { it.link })
     }
 
+    /** The question that comes up right after Office in is saved. */
     @Test
     fun tellFamily() {
+        val question = "Tell your family group you've reached?"
         open()
-        compose.onNodeWithText("Tell family").assertDoesNotExist()
-        routine.put("reachedOffice", java.time.LocalTime.of(9, 42))
+        compose.onNodeWithText(question).assertDoesNotExist()
+        routine.put("reachedOffice", LocalTime.of(9, 42))
         compose.waitForIdle()
         compose.onNodeWithText("Reached office, 9:42 AM 👍").assertIsDisplayed()
         shoot("23-tell-family")
         tap("Not now")
         compose.waitForIdle()
-        compose.onNodeWithText("Tell family").assertDoesNotExist()
+        compose.onNodeWithText(question).assertDoesNotExist()
 
         // In your own words, from Others. Arattai isn't on this phone, so Lipin says so.
-        compose.onNodeWithContentDescription("Others").performClick()
-        compose.onNodeWithContentDescription("Message when you reach office").performScrollTo().performTextReplacement("Reached at {time}")
+        writeFamilyMessage("Reached at {time}")
         shoot("23-family-message")
         shadowOf(compose.activity.application).checkActivities(true)
-        routine.put("reachedOffice", java.time.LocalTime.of(9, 42))
+        routine.put("reachedOffice", LocalTime.of(9, 42))
         compose.waitForIdle()
         compose.onNodeWithText("Reached at 9:42 AM").assertIsDisplayed()
         tap("Tell family")
         compose.waitForIdle()
         compose.onNodeWithText(FamilyMessage.NOT_INSTALLED).assertIsDisplayed()
         assertEquals(null, routine.reachedOffice)
+    }
+
+    private fun writeFamilyMessage(text: String) {
+        compose.onNodeWithContentDescription("Others").performClick()
+        compose.onNodeWithContentDescription("Message when you reach office").performScrollTo().performTextReplacement(text)
+        compose.waitForIdle()
+    }
+
+    /** The button that stays under today's Office in. */
+    @Test
+    fun tellFamilyLater() {
+        fun button() = compose.onNodeWithText("Tell family")
+        assumeFalse("There's no Office in at the weekend", DayEntry.isWeekend(SampleData.today))
+        open()
+        // The pages can be scrolled to as well; the day's own list is inside them.
+        compose.onAllNodes(hasScrollToIndexAction() and hasAnyDescendant(hasText("Morning"))).onLast().performScrollToNode(hasText("Tell family"))
+        button().assertIsDisplayed()
+        shoot("23-tell-family-button")
+        button().performClick()
+        val opened = shadowOf(compose.activity.application).nextStartedActivity
+        assertEquals(ARATTAI_APP, opened.`package`)
+        assertEquals(FamilyMessage.text(FamilyMessage.DEFAULT, SampleData.workday.time(RoutineField.OFFICE_IN)!!), opened.getStringExtra(Intent.EXTRA_TEXT))
+
+        // Not for a time that isn't in the sheet yet, and not for another day.
+        routine.put("entry", SampleData.workday.withTime(RoutineField.OFFICE_IN, LocalTime.of(11, 5)))
+        compose.waitForIdle()
+        button().assertDoesNotExist()
+        routine.put("entry", SampleData.workday)
+        compose.waitForIdle()
+        button().assertExists()
+        routine.put("date", SampleData.today.minusDays(1))
+        compose.waitForIdle()
+        button().assertDoesNotExist()
+        routine.put("date", SampleData.today)
+
+        // An empty message turns it off as soon as you're back from Others.
+        writeFamilyMessage("")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        button().assertDoesNotExist()
     }
 
     @Test

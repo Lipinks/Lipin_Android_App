@@ -11,10 +11,18 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,6 +60,16 @@ fun openArattai(context: Context, text: String): Boolean = try {
     true
 } catch (e: ActivityNotFoundException) {
     false
+}
+
+/** Under today's Office in once it's saved, so you can still tell them after the question is gone. */
+@Composable
+fun TellFamilyButton(onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, shape = TILE_SHAPE, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text("Tell family")
+    }
 }
 
 /** Asked once Office in is saved in the app. */

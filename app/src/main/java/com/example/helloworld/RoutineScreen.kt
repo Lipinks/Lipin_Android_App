@@ -79,6 +79,8 @@ fun DayScreen(
     movies: MoviesViewModel,
     screenTime: ScreenTimeViewModel,
     onOpenWardrobe: () -> Unit,
+    /** Opens Arattai with your message for the family group, or null when you've turned that off. */
+    onTellFamily: ((LocalTime) -> Unit)?,
 ) {
     val date = viewModel.date
     val day = viewModel.day
@@ -197,6 +199,11 @@ fun DayScreen(
                             movies = movies,
                             topApps = (screenTime.state as? ScreenTimeState.Ready)?.topOn(date),
                             onManageClothes = onOpenWardrobe,
+                            onTellFamily = ready.original.time(RoutineField.OFFICE_IN)?.let { officeIn ->
+                                // Only today's, and only the time that's in the sheet.
+                                if (onTellFamily == null || date != SheetConfig.logicalDate() || viewModel.entry.time(RoutineField.OFFICE_IN) != officeIn) null
+                                else ({ onTellFamily(officeIn) })
+                            },
                             modifier = Modifier.nestedScroll(collapse.connection),
                         )
                     }
@@ -411,6 +418,8 @@ fun RoutineForm(
     /** The day's most used apps, or null when they aren't known. */
     topApps: List<AppTime>?,
     onManageClothes: () -> Unit,
+    /** Shows "Tell family" under Office in, or null when there's nothing to tell. */
+    onTellFamily: (() -> Unit)?,
     modifier: Modifier = Modifier,
     list: LazyListState = rememberLazyListState(),
 ) {
@@ -474,6 +483,7 @@ fun RoutineForm(
                     trailing = { LeftToFill(left(RoutineField.OFFICE_IN, RoutineField.TRANSPORT_TO_OFFICE)) },
                 ) {
                     Time(RoutineField.OFFICE_IN)
+                    if (onTellFamily != null) TellFamilyButton(onTellFamily)
                     Choice(RoutineField.TRANSPORT_TO_OFFICE)
                 }
             }
@@ -599,6 +609,7 @@ private fun RoutineFormPreview() {
             movies = null,
             topApps = listOf(AppTime("Chrome", 72), AppTime("YouTube", 40)),
             onManageClothes = {},
+            onTellFamily = {},
         )
     }
 }

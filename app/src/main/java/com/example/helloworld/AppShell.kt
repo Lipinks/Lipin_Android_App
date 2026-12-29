@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.LocalTime
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
@@ -183,14 +184,20 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
     }
 
     val context = LocalContext.current
+    // Read again whenever Others closes, so a change made there shows on the day at once.
+    val familyMessage = AppSettings.familyMessage(context)
+    val tellFamily: (LocalTime) -> Unit = remember(familyMessage) {
+        { time ->
+            if (!openArattai(context, FamilyMessage.text(familyMessage, time))) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
+        }
+    }
     dayViewModel.reachedOffice?.let { time ->
-        val message = FamilyMessage.text(AppSettings.familyMessage(context), time)
         TellFamilyDialog(
             time = time,
-            message = message,
+            message = FamilyMessage.text(familyMessage, time),
             onTell = {
                 dayViewModel.onFamilyAnswered()
-                if (!openArattai(context, message)) scope.launch { snackbar.showSnackbar(FamilyMessage.NOT_INSTALLED) }
+                tellFamily(time)
             },
             onDismiss = dayViewModel::onFamilyAnswered,
         )
@@ -267,7 +274,11 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) { index ->
                     when (Page.entries[index]) {
-                        Page.DAILY_ENTRY -> DayScreen(dayViewModel, wardrobe, movies, screenTime, onOpenWardrobe = { showingWardrobe = true })
+                        Page.DAILY_ENTRY -> DayScreen(
+                            dayViewModel, wardrobe, movies, screenTime,
+                            onOpenWardrobe = { showingWardrobe = true },
+                            onTellFamily = tellFamily.takeIf { familyMessage.isNotBlank() },
+                        )
                         Page.ROUTINE_ANALYTICS -> AnalyticsScreen(analyticsViewModel, screenTime)
                         Page.EXPENSE_ENTRIES -> ExpensesScreen(expenseViewModel, ExpenseView.ENTRIES)
                         Page.EXPENSE_ANALYTICS -> ExpensesScreen(expenseViewModel, ExpenseView.ANALYTICS)
