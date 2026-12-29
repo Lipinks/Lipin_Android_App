@@ -44,17 +44,21 @@ class MainActivity : FragmentActivity() {
     /** True when the phone has no fingerprint or screen lock, so the app can't be locked. */
     private var canSkip by mutableStateOf(false)
 
-    private var prompting = false
+    /** Why the fingerprint prompt is up, or null when it isn't. */
+    private var asking: Ask? = null
     private var promptOnResume = true
     private var backgroundedAt = 0L
 
+    /**
+     * The only prompt, for opening the app and for turning the lock off. The library keeps one
+     * callback per activity, so a second BiometricPrompt would take over this one's answers.
+     */
     private lateinit var prompt: BiometricPrompt
 
-    /** Asks for your fingerprint before Others turns the lock off. */
-    private lateinit var confirmPrompt: BiometricPrompt
+    /** Tells Others how turning the lock off went. */
     private var onConfirmDone: ((String?) -> Unit)? = null
 
-    private val lockSettings = object : AppLockSettings {
+    internal val lockSettings = object : AppLockSettings {
         override val enabled: Boolean get() = lockEnabled
         override fun change(enabled: Boolean, onDone: (String?) -> Unit) = changeLock(enabled, onDone)
     }
@@ -73,34 +77,30 @@ class MainActivity : FragmentActivity() {
 
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                prompting = false
-                lockMessage = null
-                unlocked = true
-                everUnlocked = true
+                val asked = asking
+                asking = null
+                if (asked == Ask.TURN_OFF) {
+                    saveLockEnabled(false)
+                    finishConfirm("Fingerprint unlock is off. Lipin opens without asking.")
+                } else {
+                    lockMessage = null
+                    unlocked = true
+                    everUnlocked = true
+                }
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                prompting = false
-                lockMessage = when (errorCode) {
+                val asked = asking
+                asking = null
+                val problem = when (errorCode) {
                     BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED -> null
                     else -> errString.toString()
                 }
-            }
-        })
-
-        confirmPrompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                saveLockEnabled(false)
-                finishConfirm("Fingerprint unlock is off. Lipin opens without asking.")
-            }
-
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                finishConfirm(
-                    when (errorCode) {
-                        BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED -> null
-                        else -> "Fingerprint unlock is still on. $errString"
-                    }
-                )
+                if (asked == Ask.TURN_OFF) {
+                    finishConfirm(problem?.let { "Fingerprint unlock is still on. $it" })
+                } else {
+                    lockMessage = problem
+                }
             }
         })
 
@@ -170,7 +170,7 @@ class MainActivity : FragmentActivity() {
             onDone("Fingerprint unlock is on. Lipin will ask next time you open it.")
             return
         }
-        if (onConfirmDone != null) return // already asking
+        if (asking != null) return
         if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             // Nothing to confirm with: the phone has no fingerprint or screen lock.
             saveLockEnabled(false)
@@ -178,7 +178,8 @@ class MainActivity : FragmentActivity() {
             return
         }
         onConfirmDone = onDone
-        confirmPrompt.authenticate(
+        asking = Ask.TURN_OFF
+        prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Turn off fingerprint unlock")
                 .setSubtitle("Confirm it's you")
@@ -199,7 +200,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun authenticate() {
-        if (prompting || unlocked) return
+        if (asking == Ask.UNLOCK || unlocked) return
         val authenticators = authenticators
         when (BiometricManager.from(this).canAuthenticate(authenticators)) {
             BiometricManager.BIOMETRIC_SUCCESS -> Unit
@@ -221,9 +222,12 @@ class MainActivity : FragmentActivity() {
             .setSubtitle("Touch the fingerprint sensor")
             .setAllowedAuthenticators(authenticators)
             .build()
-        prompting = true
+        finishConfirm(null) // the lock came back while you were turning it off, so opening comes first
+        asking = Ask.UNLOCK
         prompt.authenticate(info)
     }
+
+    private enum class Ask { UNLOCK, TURN_OFF }
 
     private companion object {
         const val KEY_UNLOCKED = "unlocked"
