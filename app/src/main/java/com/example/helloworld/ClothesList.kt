@@ -19,7 +19,8 @@ class ClothesList(private val api: SheetsApi, private val year: Int = SheetConfi
      */
     suspend fun add(kind: GarmentKind, names: List<String>) {
         val tab = "'${SheetConfig.tabName(year)}'"
-        val column = kind.field.column
+        val layout = DayLayout.of(year)
+        val column = layout.column(kind.field)
         val sheet = api.getCells(
             "$tab!$column:$column",
             "sheets(properties(sheetId),data(rowData(values(formattedValue,dataValidation(condition(type,values(userEnteredValue)))))))",
@@ -53,8 +54,8 @@ class ClothesList(private val api: SheetsApi, private val year: Int = SheetConfi
                                         .put("sheetId", sheetId)
                                         .put("startRowIndex", run.first)
                                         .put("endRowIndex", run.last + 1)
-                                        .put("startColumnIndex", kind.field.columnIndex)
-                                        .put("endColumnIndex", kind.field.columnIndex + 1),
+                                        .put("startColumnIndex", layout.columnIndex(kind.field))
+                                        .put("endColumnIndex", layout.columnIndex(kind.field) + 1),
                                 )
                                 .put("rule", rule)
                                 .put("filteredRowsIncluded", true),

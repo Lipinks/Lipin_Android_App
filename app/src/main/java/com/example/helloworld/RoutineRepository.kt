@@ -27,17 +27,30 @@ data class LoadedDay(
 /** Finds a date's row in the sheet, reads it into a [DayEntry], and writes changes back. */
 class RoutineRepository(private val api: SheetsApi) {
 
+    /** A year's tab: its name, and where its columns are. */
+    private class Tab(year: Int) {
+        val name: String = SheetConfig.tabName(year)
+        val layout: DayLayout = DayLayout.of(year)
+
+        /** The name the way a range needs it. */
+        val quoted: String = "'" + name.replace("'", "''") + "'"
+        val lastColumn: String get() = layout.lastColumn
+        fun column(field: RoutineField): String = layout.column(field)
+        fun index(field: RoutineField): Int = layout.columnIndex(field)
+        override fun toString(): String = name
+    }
+
     /** Loads [date]'s row, or returns null if the sheet has no row for that date. */
     suspend fun load(date: LocalDate): LoadedDay? {
-        val tab = SheetConfig.tabName(date.year)
+        val tab = Tab(date.year)
         val (row, cells) = rowsSeen[date]?.let { knownRow(tab, date, it) }
             ?: findRow(tab, date)?.let { it to rowCells(tab, it) }
             ?: return null
 
         var entry = DayEntry()
         val options = mutableMapOf<RoutineField, List<String>>()
-        for (field in RoutineField.entries) {
-            val cell = cells?.optJSONObject(field.columnIndex)
+        for (field in tab.layout.fields) {
+            val cell = cells?.optJSONObject(tab.index(field))
             entry = when (field.kind) {
                 FieldKind.TIME -> entry.withTime(field, timeOf(cell))
                 FieldKind.CHECK -> entry.withCheck(field, isTrue(cell))
@@ -64,10 +77,10 @@ class RoutineRepository(private val api: SheetsApi) {
      * [row]'s cells in one request, if [date] is still in that row and the headings still match.
      * Null when the sheet has moved on, so the row has to be looked up again.
      */
-    private suspend fun knownRow(tab: String, date: LocalDate, row: Int): Pair<Int, JSONArray?>? {
+    private suspend fun knownRow(tab: Tab, date: LocalDate, row: Int): Pair<Int, JSONArray?>? {
         val reply = try {
             api.getCells(
-                listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A$row:$LAST_COLUMN$row"),
+                listOf("${tab.quoted}!A1:${tab.lastColumn}1", "${tab.quoted}!A$row:${tab.lastColumn}$row"),
                 CELL_FIELDS,
             )
         } catch (e: SheetsApiException) {
@@ -79,25 +92,26 @@ class RoutineRepository(private val api: SheetsApi) {
             data?.optJSONObject(part)?.optJSONArray("rowData")?.optJSONObject(0)?.optJSONArray("values")
 
         val headings = cells(0)
-        val same = RoutineField.entries.all { field ->
-            headings?.optJSONObject(field.columnIndex)?.optString("formattedValue").orEmpty().trim().equals(field.header, ignoreCase = true)
+        val same = tab.layout.fields.all { field ->
+            headings?.optJSONObject(tab.index(field))?.optString("formattedValue").orEmpty().trim().equals(field.header, ignoreCase = true)
         }
         val value = cells(1)?.optJSONObject(0)?.optJSONObject("effectiveValue")
         val found = dateOf(value?.opt("numberValue") ?: value?.opt("stringValue"))
         return if (same && found == date) row to cells(1) else null
     }
 
-    private suspend fun rowCells(tab: String, row: Int): JSONArray? =
-        api.getCells("${quote(tab)}!A$row:$LAST_COLUMN$row", CELL_FIELDS).optJSONArray("sheets")?.optJSONObject(0)
+    private suspend fun rowCells(tab: Tab, row: Int): JSONArray? =
+        api.getCells("${tab.quoted}!A$row:${tab.lastColumn}$row", CELL_FIELDS).optJSONArray("sheets")?.optJSONObject(0)
             ?.optJSONArray("data")?.optJSONObject(0)
             ?.optJSONArray("rowData")?.optJSONObject(0)
             ?.optJSONArray("values")
 
     /** The Game column's dropdown choices in [year]'s tab, from the first weeks' rows (every day shares one list). */
     suspend fun loadGames(year: Int): List<String> {
-        val column = RoutineField.GAME.column
+        val tab = Tab(year)
+        val column = tab.column(RoutineField.GAME)
         val reply = api.getCells(
-            range = "${quote(SheetConfig.tabName(year))}!${column}2:$column$GAME_ROWS",
+            range = "${tab.quoted}!${column}2:$column$GAME_ROWS",
             fields = "sheets(data(rowData(values(dataValidation))))",
         )
         val rows = reply.optJSONArray("sheets")?.optJSONObject(0)
@@ -110,16 +124,17 @@ class RoutineRepository(private val api: SheetsApi) {
 
     /** Writes the given [fields] of [entry] into [date]'s row. Other cells are left alone. */
     suspend fun save(date: LocalDate, entry: DayEntry, fields: List<RoutineField>) {
-        val tab = SheetConfig.tabName(date.year)
+        val tab = Tab(date.year)
         // Look the row up again, in case rows were added or removed in the sheet since loading.
         val row = findRow(tab, date)
             ?: throw RowMissingException("The row for this date is no longer in the '$tab' tab.")
 
         val data = JSONArray()
-        for (field in fields - RoutineField.MOVIES) {
+        // A field the day's tab has no column for can't have changed there.
+        for (field in fields.filter(tab.layout::has) - RoutineField.MOVIES) {
             data.put(
                 JSONObject()
-                    .put("range", "${quote(tab)}!${field.column}$row")
+                    .put("range", "${tab.quoted}!${tab.column(field)}$row")
                     .put("values", JSONArray().put(JSONArray().put(sheetValue(entry, field))))
             )
         }
@@ -132,16 +147,16 @@ class RoutineRepository(private val api: SheetsApi) {
      * Writes the Movies\Series cell with a link on each title. A title that's already in the cell
      * keeps the link it has there, unless you picked another page for it.
      */
-    private suspend fun saveMovies(tab: String, row: Int, movies: List<Watched>) {
+    private suspend fun saveMovies(tab: Tab, row: Int, movies: List<Watched>) {
         val field = RoutineField.MOVIES
-        val sheet = api.getCells("${quote(tab)}!${field.column}$row", "sheets(properties(sheetId),data(rowData(values(${MovieCell.FIELDS}))))")
+        val sheet = api.getCells("${tab.quoted}!${tab.column(field)}$row", "sheets(properties(sheetId),data(rowData(values(${MovieCell.FIELDS}))))")
             .optJSONArray("sheets")?.optJSONObject(0)
         val sheetId = sheet?.optJSONObject("properties")?.optInt("sheetId") ?: throw RowMissingException("The '$tab' tab is no longer there.")
         val cell = sheet.optJSONArray("data")?.optJSONObject(0)?.optJSONArray("rowData")?.optJSONObject(0)?.optJSONArray("values")?.optJSONObject(0)
         val links = MovieCell.read(cell).filter { it.link != null }.associate { it.key to it.link }
         val written = MovieCell.write(movies.map { it.copy(link = it.link ?: links[it.key]) })
         val range = JSONObject().put("sheetId", sheetId).put("startRowIndex", row - 1).put("endRowIndex", row)
-            .put("startColumnIndex", field.columnIndex).put("endColumnIndex", field.columnIndex + 1)
+            .put("startColumnIndex", tab.index(field)).put("endColumnIndex", tab.index(field) + 1)
         val update = JSONObject().put("range", range)
             .put("rows", JSONArray().put(JSONObject().put("values", JSONArray().put(written))))
             // Whatever isn't in the cell is cleared, so an old link can't stay on a new title.
@@ -151,10 +166,10 @@ class RoutineRepository(private val api: SheetsApi) {
 
     /** Everything you watched in [year], by day, with the links on the titles. One read; nothing changes. */
     suspend fun loadMovies(year: Int): Map<LocalDate, List<Watched>> {
-        val tab = SheetConfig.tabName(year)
+        val tab = Tab(year)
         val field = RoutineField.MOVIES
         val data = api.getCells(
-            listOf("${quote(tab)}!A:A", "${quote(tab)}!${field.column}:${field.column}"),
+            listOf("${tab.quoted}!A:A", "${tab.quoted}!${tab.column(field)}:${tab.column(field)}"),
             "sheets(data(rowData(values(effectiveValue,${MovieCell.FIELDS}))))",
         ).optJSONArray("sheets")?.optJSONObject(0)?.optJSONArray("data")
         fun rows(part: Int): JSONArray = data?.optJSONObject(part)?.optJSONArray("rowData") ?: JSONArray()
@@ -177,15 +192,15 @@ class RoutineRepository(private val api: SheetsApi) {
      * the charts and summaries need. Read-only; nothing in the sheet changes.
      */
     suspend fun loadYear(year: Int): List<DayRecord> {
-        val tab = SheetConfig.tabName(year)
+        val tab = Tab(year)
         val fields = listOf(
             RoutineField.WAKE_UP, RoutineField.SLEEP, RoutineField.OFFICE_IN, RoutineField.OFFICE_OUT,
             RoutineField.LUNCH_FROM, RoutineField.LUNCH_TO, RoutineField.SNACKS_FROM, RoutineField.SNACKS_TO,
-            RoutineField.CYCLING, RoutineField.BOOK, RoutineField.LNS,
-        )
+            RoutineField.CYCLING, RoutineField.BOOK, RoutineField.HOBBIES, RoutineField.LNS,
+        ).filter(tab.layout::has)
         val reply = api.batchGetValues(
-            listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A") +
-                fields.map { "${quote(tab)}!${it.column}:${it.column}" },
+            listOf("${tab.quoted}!A1:${tab.lastColumn}1", "${tab.quoted}!A:A") +
+                fields.map { "${tab.quoted}!${tab.column(it)}:${tab.column(it)}" },
             "majorDimension" to "COLUMNS",
             "valueRenderOption" to "UNFORMATTED_VALUE",
             "dateTimeRenderOption" to "SERIAL_NUMBER",
@@ -200,6 +215,7 @@ class RoutineRepository(private val api: SheetsApi) {
         return (0 until dates.length()).mapNotNull { row ->
             val date = dateOf(dates.opt(row))?.takeIf { it.year == year } ?: return@mapNotNull null
             fun raw(field: RoutineField): Any? = columns[field]?.opt(row)
+            val hobbies = raw(RoutineField.HOBBIES)?.toString().orEmpty()
             DayRecord(
                 date = date,
                 wakeUp = timeOfValue(raw(RoutineField.WAKE_UP)),
@@ -210,8 +226,9 @@ class RoutineRepository(private val api: SheetsApi) {
                 lunchTo = timeOfValue(raw(RoutineField.LUNCH_TO)),
                 snacksFrom = timeOfValue(raw(RoutineField.SNACKS_FROM)),
                 snacksTo = timeOfValue(raw(RoutineField.SNACKS_TO)),
-                cycling = isTrueValue(raw(RoutineField.CYCLING)),
-                book = isTrueValue(raw(RoutineField.BOOK)),
+                // Ticked in their own columns in 2026, picked in the Hobbies column since.
+                cycling = isTrueValue(raw(RoutineField.CYCLING)) || MultiChoice.contains(hobbies, Hobbies.CYCLING),
+                book = isTrueValue(raw(RoutineField.BOOK)) || MultiChoice.contains(hobbies, Hobbies.READING),
                 // LNS days are the ticked days of column AD ("LNS").
                 lns = isTrueValue(raw(RoutineField.LNS)),
             )
@@ -227,7 +244,7 @@ class RoutineRepository(private val api: SheetsApi) {
         val found = mutableMapOf<LocalDate, DayEntry>()
         for ((year, days) in dates.groupBy { it.year }) {
             try {
-                found += loadEntries(SheetConfig.tabName(year), days)
+                found += loadEntries(Tab(year), days)
             } catch (e: SheetsApiException) {
                 if (!e.isMissingTab) throw e
             }
@@ -235,26 +252,26 @@ class RoutineRepository(private val api: SheetsApi) {
         return found
     }
 
-    private suspend fun loadEntries(tab: String, dates: List<LocalDate>): Map<LocalDate, DayEntry> {
+    private suspend fun loadEntries(tab: Tab, dates: List<LocalDate>): Map<LocalDate, DayEntry> {
         val rows = findRows(tab, dates.toSet()).toList()
         if (rows.isEmpty()) return emptyMap()
         val reply = api.batchGetValues(
-            rows.map { (_, row) -> "${quote(tab)}!A$row:$LAST_COLUMN$row" },
+            rows.map { (_, row) -> "${tab.quoted}!A$row:${tab.lastColumn}$row" },
             "majorDimension" to "ROWS",
             "valueRenderOption" to "UNFORMATTED_VALUE",
             "dateTimeRenderOption" to "SERIAL_NUMBER",
         )
         val ranges = reply.optJSONArray("valueRanges")
         return rows.withIndex().associate { (i, pair) ->
-            pair.first to entryOf(ranges?.optJSONObject(i)?.optJSONArray("values")?.optJSONArray(0))
+            pair.first to entryOf(ranges?.optJSONObject(i)?.optJSONArray("values")?.optJSONArray(0), tab.layout)
         }
     }
 
     /** A [DayEntry] from one row's raw values (A onwards). */
-    private fun entryOf(cells: JSONArray?): DayEntry {
+    private fun entryOf(cells: JSONArray?, layout: DayLayout): DayEntry {
         var entry = DayEntry()
-        for (field in RoutineField.entries) {
-            val raw = cells?.opt(field.columnIndex)?.takeIf { it != JSONObject.NULL }
+        for (field in layout.fields) {
+            val raw = cells?.opt(layout.columnIndex(field))?.takeIf { it != JSONObject.NULL }
             entry = when (field.kind) {
                 FieldKind.TIME -> entry.withTime(field, timeOfValue(raw))
                 FieldKind.CHECK -> entry.withCheck(field, isTrueValue(raw))
@@ -266,11 +283,11 @@ class RoutineRepository(private val api: SheetsApi) {
 
     /** What you wore each day of [year]: Shirt (W), Pant (X), T-Shirt (Y) and Shorts (Z), for the outfit queues. One read. */
     suspend fun loadOutfitHistory(year: Int): Map<LocalDate, Worn> {
-        val tab = SheetConfig.tabName(year)
+        val tab = Tab(year)
         val kinds = GarmentKind.entries
         val reply = api.batchGetValues(
-            listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A") +
-                kinds.map { "${quote(tab)}!${it.field.column}:${it.field.column}" },
+            listOf("${tab.quoted}!A1:${tab.lastColumn}1", "${tab.quoted}!A:A") +
+                kinds.map { "${tab.quoted}!${tab.column(it.field)}:${tab.column(it.field)}" },
             "majorDimension" to "COLUMNS",
             "valueRenderOption" to "UNFORMATTED_VALUE",
             "dateTimeRenderOption" to "SERIAL_NUMBER",
@@ -290,10 +307,10 @@ class RoutineRepository(private val api: SheetsApi) {
 
     /** The dates of [year] whose ⏳ (column AD, "LNS") is ticked, for the widget's bar. One small read. */
     suspend fun loadLnsDates(year: Int): Set<LocalDate> {
-        val tab = SheetConfig.tabName(year)
-        val lns = RoutineField.LNS.column
+        val tab = Tab(year)
+        val lns = tab.column(RoutineField.LNS)
         val reply = api.batchGetValues(
-            listOf("${quote(tab)}!A1:${LAST_COLUMN}1", "${quote(tab)}!A:A", "${quote(tab)}!$lns:$lns"),
+            listOf("${tab.quoted}!A1:${tab.lastColumn}1", "${tab.quoted}!A:A", "${tab.quoted}!$lns:$lns"),
             "majorDimension" to "COLUMNS",
             "valueRenderOption" to "UNFORMATTED_VALUE",
             "dateTimeRenderOption" to "SERIAL_NUMBER",
@@ -316,14 +333,14 @@ class RoutineRepository(private val api: SheetsApi) {
     suspend fun saveTopApps(days: Map<LocalDate, String>) {
         // Each year's days go to that year's tab, the older year first.
         for ((year, ofYear) in days.entries.groupBy { it.key.year }.toSortedMap()) {
-            saveTopApps(SheetConfig.tabName(year), ofYear.associate { it.key to it.value })
+            saveTopApps(Tab(year), ofYear.associate { it.key to it.value })
         }
     }
 
-    private suspend fun saveTopApps(tab: String, days: Map<LocalDate, String>) {
-        val column = ScreenTime.COLUMN
+    private suspend fun saveTopApps(tab: Tab, days: Map<LocalDate, String>) {
+        val column = tab.layout.topAppsColumn
         val reply = api.batchGetValues(
-            listOf("${quote(tab)}!A:A", "${quote(tab)}!$column:$column"),
+            listOf("${tab.quoted}!A:A", "${tab.quoted}!$column:$column"),
             "majorDimension" to "COLUMNS",
             "valueRenderOption" to "UNFORMATTED_VALUE",
             "dateTimeRenderOption" to "SERIAL_NUMBER",
@@ -341,18 +358,18 @@ class RoutineRepository(private val api: SheetsApi) {
             val apps = days[dateOf(dates.opt(i))] ?: continue
             val old = filled?.opt(i)?.toString()?.trim().orEmpty()
             if (old.isNotEmpty() && !apps.startsWith("$old, ")) continue
-            data.put(JSONObject().put("range", "${quote(tab)}!$column${i + 1}").put("values", JSONArray().put(JSONArray().put(apps))))
+            data.put(JSONObject().put("range", "${tab.quoted}!$column${i + 1}").put("values", JSONArray().put(JSONArray().put(apps))))
         }
         if (data.length() > 0) api.batchUpdateValues(JSONObject().put("valueInputOption", "RAW").put("data", data))
     }
 
     /** Returns the 1-based row whose column A holds [date], after checking the tab's headings. */
-    private suspend fun findRow(tab: String, date: LocalDate): Int? = findRows(tab, setOf(date))[date]
+    private suspend fun findRow(tab: Tab, date: LocalDate): Int? = findRows(tab, setOf(date))[date]
 
     /** The 1-based row of each of [dates] that the tab has, after checking its headings. */
-    private suspend fun findRows(tab: String, dates: Set<LocalDate>): Map<LocalDate, Int> {
+    private suspend fun findRows(tab: Tab, dates: Set<LocalDate>): Map<LocalDate, Int> {
         val reply = api.batchGetValues(
-            listOf("${quote(tab)}!A:A", "${quote(tab)}!A1:${LAST_COLUMN}1"),
+            listOf("${tab.quoted}!A:A", "${tab.quoted}!A1:${tab.lastColumn}1"),
             "majorDimension" to "COLUMNS",
             "valueRenderOption" to "UNFORMATTED_VALUE",
             "dateTimeRenderOption" to "SERIAL_NUMBER",
@@ -370,19 +387,19 @@ class RoutineRepository(private val api: SheetsApi) {
         return all.filterKeys { it in dates }
     }
 
-    private fun checkHeaders(tab: String, columns: JSONArray?) {
-        for (field in RoutineField.entries) {
-            val actual = columns?.optJSONArray(field.columnIndex)?.opt(0)?.toString()?.trim().orEmpty()
+    private fun checkHeaders(tab: Tab, columns: JSONArray?) {
+        for (field in tab.layout.fields) {
+            val actual = columns?.optJSONArray(tab.index(field))?.opt(0)?.toString()?.trim().orEmpty()
             if (!actual.equals(field.header, ignoreCase = true)) {
                 throw wrongHeading(tab, field, actual)
             }
         }
     }
 
-    private fun wrongHeading(tab: String, field: RoutineField, actual: String) =
-        wrongHeading(tab, field.column, actual, field.header, field.label, "RoutineFields.kt")
+    private fun wrongHeading(tab: Tab, field: RoutineField, actual: String) =
+        wrongHeading(tab, tab.column(field), actual, field.header, field.label, "RoutineFields.kt")
 
-    private fun wrongHeading(tab: String, column: String, actual: String, expected: String, label: String, file: String) =
+    private fun wrongHeading(tab: Tab, column: String, actual: String, expected: String, label: String, file: String) =
         SheetLayoutException(
             "Column $column in the '$tab' tab is headed \"$actual\", but the app " +
                 "expects \"$expected\" ($label). Nothing was read or changed. " +
@@ -443,7 +460,6 @@ class RoutineRepository(private val api: SheetsApi) {
         else -> null
     }
 
-    private fun quote(tab: String) = "'" + tab.replace("'", "''") + "'"
 
     private companion object {
         const val MINUTES_PER_DAY = 1440.0
@@ -456,9 +472,6 @@ class RoutineRepository(private val api: SheetsApi) {
 
         /** How far down the Game column to look for its dropdown. */
         const val GAME_ROWS = 40
-
-        /** The right-most column the app reads, for example "AD". */
-        val LAST_COLUMN: String = RoutineField.entries.maxBy { it.columnIndex }.column
 
         /** Google Sheets stores a date as the number of days since 30 December 1899. */
         val SHEETS_DAY_ZERO: LocalDate = LocalDate.of(1899, 12, 30)

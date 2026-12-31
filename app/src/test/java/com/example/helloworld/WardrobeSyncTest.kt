@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,6 +16,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.time.LocalDateTime
 
 /** Adding, changing and queueing clothes, all the way into (a stand-in for) the sheet. */
 @RunWith(RobolectricTestRunner::class)
@@ -116,6 +118,14 @@ class WardrobeSyncTest {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
+    }
+
+    /** The stand-in sheet is laid out like DR 2026 (Shirt in column W), so these run in 2026. */
+    private val realClock = SheetConfig.clock.also { SheetConfig.clock = { LocalDateTime.of(2026, 12, 31, 10, 0) } }
+
+    @After
+    fun backToNow() {
+        SheetConfig.clock = realClock
     }
 
     private fun open() {

@@ -1,27 +1,57 @@
 package com.example.helloworld
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The app's columns against the headings in row 1 of DR 2026, in order from A. */
+/** The app's columns against the headings in row 1 of each year's DR tab, in order from A. */
 class SheetColumnsTest {
-    private val headings = listOf(
+    private val headings2026 = listOf(
         "Date", "Day", "Programme", "Wake Up", "🚲", "🚲 km", "Book", "Sleep", "Office in", "Transport",
         "Lunch from", "Lunch to", "Lunch Hrs", "Game", "Snacks from", "Snacks to", "Snack Hrs", "Office out",
         "Transport", "Hrs worked", "Actual W.Hrs", "Focus Sessions", "Shirt", "Pant", "T-Shirt", "Shorts",
         "Sleep Hrs", "Remarks (if any)", "Movies\\Series", "LNS", "Top Apps",
     )
 
-    @Test
-    fun everyFieldIsUnderItsHeading() {
-        for (field in RoutineField.entries) assertEquals(field.name, field.header, headings.getOrNull(field.columnIndex))
+    /** DR 2027: one Hobbies column where 🚲, 🚲 km and Book were, and the rest two columns to the left. */
+    private val headings2027 = headings2026.take(4) + "Hobbies" + headings2026.drop(7)
+
+    private fun letter(index: Int) = OutfitTracker.columnLetter(index)
+
+    private fun everyFieldIsUnderItsHeading(year: Int, headings: List<String>) {
+        val layout = DayLayout.of(year)
+        for (field in layout.fields) assertEquals("${field.name} in $year", field.header, headings.getOrNull(layout.columnIndex(field)))
+        // Top Apps has its own column, one past the last the form uses.
+        assertEquals(ScreenTime.HEADER, headings.last())
+        assertEquals(letter(headings.lastIndex), layout.topAppsColumn)
+        assertEquals(letter(headings.lastIndex - 1), layout.lastColumn)
     }
 
-    /** Top Apps has its own column, one past the last the form uses. */
     @Test
-    fun topAppsIsTheLastColumn() {
-        assertEquals("AE", ScreenTime.COLUMN)
-        assertEquals(ScreenTime.HEADER, headings.last())
-        assertEquals(headings.lastIndex, RoutineField.entries.maxOf { it.columnIndex } + 1)
+    fun the2026TabHasItsThreeHobbyColumns() {
+        everyFieldIsUnderItsHeading(2026, headings2026)
+        val layout = DayLayout.of(2026)
+        assertTrue(layout.has(RoutineField.CYCLING) && layout.has(RoutineField.BOOK))
+        assertFalse(layout.has(RoutineField.HOBBIES) || layout.hasHobbies)
+        assertEquals(listOf("E", "G", "H", "AD", "AE"), listOf(layout.column(RoutineField.CYCLING), layout.column(RoutineField.BOOK), layout.column(RoutineField.SLEEP), layout.lastColumn, layout.topAppsColumn))
+    }
+
+    @Test
+    fun from2027OneHobbiesColumnTakesTheirPlace() {
+        assertEquals(29, headings2027.size)
+        for (year in listOf(2027, 2030)) {
+            everyFieldIsUnderItsHeading(year, headings2027)
+            val layout = DayLayout.of(year)
+            assertTrue(layout.has(RoutineField.HOBBIES) && layout.hasHobbies)
+            assertFalse(layout.has(RoutineField.CYCLING) || layout.has(RoutineField.BOOK))
+            assertEquals(
+                listOf("D", "E", "F", "G", "U", "Z", "AA", "AB", "AC"),
+                listOf(
+                    RoutineField.WAKE_UP, RoutineField.HOBBIES, RoutineField.SLEEP, RoutineField.OFFICE_IN, RoutineField.SHIRT,
+                    RoutineField.REMARKS, RoutineField.MOVIES, RoutineField.LNS,
+                ).map(layout::column) + layout.topAppsColumn,
+            )
+        }
     }
 }

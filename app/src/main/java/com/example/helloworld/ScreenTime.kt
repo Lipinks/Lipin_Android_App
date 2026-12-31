@@ -72,7 +72,6 @@ sealed interface ScreenTimeState {
 /** Adds up the time each app was on screen, a calendar day (midnight to midnight) at a time. */
 object ScreenTime {
     /** The column of each year's DR tab that holds each day's top apps. Only [ScreenTimeWorker] writes there. */
-    const val COLUMN = "AE"
     const val HEADER = "Top Apps"
 
     /** How many apps make a day's list, in the app and in the sheet, and a week's. */

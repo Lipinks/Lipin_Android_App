@@ -194,6 +194,30 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         repeat(3) { scroll(); shoot("01-day-${it + 2}") }
     }
 
+    /** From 2027 the sheet has one Hobbies column, so its choices stand where Cycling and Book read were. */
+    @Test
+    fun from2027HobbiesTakeThePlaceOfCyclingAndBook() {
+        open()
+        compose.onNodeWithText("Cycling").assertIsDisplayed()
+        compose.onNodeWithText("Book read").assertIsDisplayed()
+        compose.onNodeWithText("Hobbies").assertDoesNotExist()
+
+        routine.put("date", LocalDate.of(2027, 1, 4))
+        routine.put("entry", DayEntry().withTime(RoutineField.WAKE_UP, LocalTime.of(7, 10)).withText(RoutineField.HOBBIES, "Reading"))
+        routine.put("day", DayState.Ready(DayEntry(), SampleData.options + (RoutineField.HOBBIES to Hobbies.USUAL)))
+        compose.waitForIdle()
+        compose.onNodeWithText("Hobbies").assertIsDisplayed()
+        compose.onNodeWithText("Book read").assertDoesNotExist()
+        shoot("01-day-hobbies")
+        compose.onNodeWithText("Cycling").performClick()
+        compose.waitForIdle()
+        assertEquals("Reading, Cycling", routine.entry.text(RoutineField.HOBBIES))
+        compose.onNodeWithText("Reading").performClick()
+        compose.waitForIdle()
+        assertEquals("Cycling", routine.entry.text(RoutineField.HOBBIES))
+        assertEquals(listOf(RoutineField.WAKE_UP, RoutineField.HOBBIES), routine.changedFields)
+    }
+
     /** The sand clock beside Sleep is the LNS tick. It has no words of its own. */
     @Test
     fun theSandClockBesideSleepTicksLns() {

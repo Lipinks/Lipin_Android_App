@@ -36,9 +36,9 @@ object MultiChoice {
  * in row 1. Before reading or writing, the app checks that each heading matches, so it
  * never writes into a tab whose columns are laid out differently (like "DR 2025").
  *
- * Columns M, Q, T, U and AA hold formulas and are deliberately not listed here. LNS days
- * are the TRUE days of column AD ("LNS"). Column AE ("Top Apps") is filled in by
- * [ScreenTimeWorker], not in the form.
+ * The columns are the 2026 tab's; later years differ, see [DayLayout]. Its columns M, Q, T, U and
+ * AA hold formulas and are deliberately not listed here. LNS days are the TRUE days of column AD
+ * ("LNS"). Column AE ("Top Apps") is filled in by [ScreenTimeWorker], not in the form.
  */
 enum class RoutineField(
     val label: String,
@@ -49,6 +49,9 @@ enum class RoutineField(
     WAKE_UP("Wake up", "D", "Wake Up", FieldKind.TIME),
     CYCLING("Cycling", "E", "🚲", FieldKind.CHECK),
     BOOK("Book read", "G", "Book", FieldKind.CHECK),
+
+    /** From 2027: one column in place of 🚲, 🚲 km and Book. See [DayLayout]. */
+    HOBBIES("Hobbies", "E", "Hobbies", FieldKind.MULTI_CHOICE),
     OFFICE_IN("Office in", "I", "Office in", FieldKind.TIME),
     TRANSPORT_TO_OFFICE("Transport", "J", "Transport", FieldKind.CHOICE),
     LUNCH_FROM("Lunch from", "K", "Lunch from", FieldKind.TIME),
@@ -67,9 +70,66 @@ enum class RoutineField(
     MOVIES("Movies / Series", "AC", "Movies\\Series", FieldKind.TEXT),
     LNS("LNS", "AD", "LNS", FieldKind.CHECK);
 
-    /** 0-based column number: A = 0, B = 1, ..., AA = 26. */
+    /** 0-based column number: A = 0, B = 1, ..., AA = 26. Where it is in a given year's tab is [DayLayout]'s to say. */
     val columnIndex: Int
         get() = column.fold(0) { acc, letter -> acc * 26 + (letter - 'A' + 1) } - 1
+}
+
+/** The Hobbies column's choices that the app knows by name. */
+object Hobbies {
+    const val CYCLING = "Cycling"
+    const val READING = "Reading"
+
+    /** Shown when the cell has no dropdown to take the choices from. */
+    val USUAL = listOf(CYCLING, READING)
+}
+
+/**
+ * Where each field is in a year's DR tab. The 2026 tab has three columns for hobbies: 🚲 (E),
+ * 🚲 km (F) and Book (G). From 2027 one Hobbies column (E) takes their place, so every column
+ * after it is two to the left of where [RoutineField.column] says.
+ */
+class DayLayout private constructor(
+    /** One Hobbies column instead of 🚲, 🚲 km and Book. */
+    val hasHobbies: Boolean,
+) {
+    /** The fields the tab has a column for. */
+    val fields: List<RoutineField> = RoutineField.entries.filter { field ->
+        if (hasHobbies) field != RoutineField.CYCLING && field != RoutineField.BOOK else field != RoutineField.HOBBIES
+    }
+
+    fun has(field: RoutineField): Boolean = field in fields
+
+    /** 0-based column number of [field] in this tab. */
+    fun columnIndex(field: RoutineField): Int = shifted(field.columnIndex, isHobbies = field == RoutineField.HOBBIES)
+
+    /** The column's letters, for example "AB". */
+    fun column(field: RoutineField): String = OutfitTracker.columnLetter(columnIndex(field))
+
+    /** The right-most column the app reads a day from. */
+    val lastColumn: String = OutfitTracker.columnLetter(fields.maxOf(::columnIndex))
+
+    /** The column that holds each day's top apps. Only [ScreenTimeWorker] writes there. */
+    val topAppsColumn: String = OutfitTracker.columnLetter(shifted(TOP_APPS_2026, isHobbies = false))
+
+    private fun shifted(index2026: Int, isHobbies: Boolean): Int =
+        if (hasHobbies && !isHobbies && index2026 > RoutineField.BOOK.columnIndex) index2026 - COLUMNS_REMOVED else index2026
+
+    companion object {
+        /** The first year with the Hobbies column. */
+        const val HOBBIES_SINCE = 2027
+
+        /** 🚲 km and Book went; 🚲 became Hobbies. */
+        private const val COLUMNS_REMOVED = 2
+
+        /** Column AE. */
+        private const val TOP_APPS_2026 = 30
+
+        private val first = DayLayout(hasHobbies = false)
+        private val withHobbies = DayLayout(hasHobbies = true)
+
+        fun of(year: Int): DayLayout = if (year >= HOBBIES_SINCE) withHobbies else first
+    }
 }
 
 /** One day's values, as shown and edited in the app. */

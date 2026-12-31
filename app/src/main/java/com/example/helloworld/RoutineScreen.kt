@@ -473,9 +473,19 @@ fun RoutineForm(
         item(key = "morning") {
             Section("🌅", "Morning", trailing = { LeftToFill(left(RoutineField.WAKE_UP)) }) {
                 Time(RoutineField.WAKE_UP)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Toggle(RoutineField.CYCLING, "🚲", Modifier.weight(1f))
-                    Toggle(RoutineField.BOOK, "📖", Modifier.weight(1f))
+                if (DayLayout.of(date.year).hasHobbies) {
+                    // From 2027 the sheet has one Hobbies column: its dropdown's choices, a tap each.
+                    MultiChoiceField(
+                        label = RoutineField.HOBBIES.label,
+                        value = entry.text(RoutineField.HOBBIES),
+                        options = options[RoutineField.HOBBIES].orEmpty().ifEmpty { Hobbies.USUAL },
+                        onChange = { change -> onChange { it.withText(RoutineField.HOBBIES, change(it.text(RoutineField.HOBBIES))) } },
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Toggle(RoutineField.CYCLING, "🚲", Modifier.weight(1f))
+                        Toggle(RoutineField.BOOK, "📖", Modifier.weight(1f))
+                    }
                 }
             }
         }
