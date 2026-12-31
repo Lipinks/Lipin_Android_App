@@ -404,7 +404,12 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
                 val token = accessToken() ?: return@launch
                 val repository = RoutineRepository(SheetsApi(token))
                 val entries = repository.loadEntries(window)
-                val games = repository.loadGames()
+                // Without this year's tab (early January, before it's added) the older days still show.
+                val games = try {
+                    repository.loadGames(today.year)
+                } catch (e: SheetsApiException) {
+                    if (e.isMissingTab) emptyList() else throw e
+                }
                 recentWindow = window
                 recentEntries = entries
                 recentGames = games
@@ -445,5 +450,5 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun accessToken(): String? = googleAuth.accessToken()
 
     private fun describe(e: Exception): String =
-        friendlyMessage(e, getApplication<Application>().packageName)
+        friendlyMessage(e, getApplication<Application>().packageName, tabName = SheetConfig.tabName(date.year))
 }

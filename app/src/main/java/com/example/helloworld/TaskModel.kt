@@ -67,6 +67,9 @@ class TaskData(
     private val byDate = rows.associateBy { it.date }
     private val byRow = rows.associateBy { it.row }
 
+    /** The year this tab is for: the year of its dates. Null for a tab without any. */
+    val year: Int? = rows.firstOrNull()?.date?.year
+
     fun row(date: LocalDate): TaskRow? = byDate[date]
     fun row(number: Int): TaskRow? = byRow[number]
     fun blockAt(row: Int): TaskBlock? = blocks.firstOrNull { row in it.start..it.end }

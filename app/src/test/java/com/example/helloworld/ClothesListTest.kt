@@ -47,7 +47,7 @@ class ClothesListTest {
         }
     }
 
-    private fun add(column: FakeColumn, vararg names: String) = runBlocking { ClothesList(column.api).add(GarmentKind.SHIRT, names.toList()) }
+    private fun add(column: FakeColumn, vararg names: String) = runBlocking { ClothesList(column.api, 2026).add(GarmentKind.SHIRT, names.toList()) }
 
     @Test
     fun theNameGoesOnEveryDayAndNothingElseChanges() {

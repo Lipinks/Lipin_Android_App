@@ -38,7 +38,6 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -51,7 +50,7 @@ class LipinWidgetReceiver : GlanceAppWidgetReceiver() {
 
 /**
  * "Lipin · Today": eight buttons (wake up, office in, lunch and snacks from/to, office out,
- * sleep) that save the current time to today's DR 2026 row without opening the app, and a
+ * sleep) that save the current time to today's row in the year's DR tab without opening the app, and a
  * "Days without ⏳" bar under them. Tapping the top line opens the app.
  */
 class LipinWidget : GlanceAppWidget() {
@@ -153,24 +152,24 @@ private fun WidgetContent(prefs: Preferences) {
         // The bar sits at the bottom, in the space under the buttons.
         Spacer(GlanceModifier.height(8.dp))
         Spacer(GlanceModifier.defaultWeight())
-        StreakBar(WidgetState.streak(prefs, today))
+        StreakBar(WidgetState.streak(prefs, today), today.year)
     }
 }
 
 /**
- * "Days without ⏳": the current run against the longest earlier run of 2026, as a bar from
+ * "Days without ⏳": the current run against the longest earlier run of the year, as a bar from
  * one to the other. 🏆 once the current run is the longest.
  */
 @Composable
-private fun StreakBar(streak: LnsStreak?) {
+private fun StreakBar(streak: LnsStreak?, year: Int) {
     Column(modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Days without ⏳", style = TextStyle(color = MUTED, fontSize = 11.sp), maxLines = 1)
             Spacer(GlanceModifier.defaultWeight())
             val note = when {
                 streak == null -> "Tap ↻ to load"
-                streak.isRecord -> "🏆 new 2026 record"
-                streak.isTie -> "= 2026 longest"
+                streak.isRecord -> "🏆 new $year record"
+                streak.isTie -> "= $year longest"
                 streak.current == 0 -> "⏳ today"
                 else -> null
             }
@@ -239,10 +238,10 @@ private fun TimeButton(field: RoutineField, time: String?, saving: Boolean, modi
 class LogTimeAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val field = parameters[FIELD_PARAM]?.let { name -> RoutineField.entries.firstOrNull { it.name == name } } ?: return
-        val now = LocalDateTime.now()
+        val now = SheetConfig.clock()
         val date = SheetConfig.logicalDate(now)
         if (!SheetConfig.isInRange(date)) {
-            WidgetState.showMessage(context, "Lipin only works with ${SheetConfig.FIRST_DAY.year} dates.")
+            WidgetState.showMessage(context, "Lipin's sheets start in ${SheetConfig.FIRST_YEAR}. Check your phone's date.")
             return
         }
         WidgetState.markSaving(context, date, field)
@@ -255,7 +254,7 @@ class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val date = SheetConfig.logicalDate()
         if (!SheetConfig.isInRange(date)) {
-            WidgetState.showMessage(context, "Lipin only works with ${SheetConfig.FIRST_DAY.year} dates.")
+            WidgetState.showMessage(context, "Lipin's sheets start in ${SheetConfig.FIRST_YEAR}. Check your phone's date.")
             return
         }
         WidgetState.markRefreshing(context, date)

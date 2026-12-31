@@ -13,10 +13,18 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 /** Made-up data for [ScreensTest]. Nothing here comes from the real sheets. */
 object SampleData {
+    /**
+     * The moment the screens are drawn at. It's fixed, so they come out the same whatever day the
+     * tests run on; -Dlipin.testNow=2027-01-04T10:00 tries another day.
+     */
+    private val now: LocalDateTime = (System.getProperty("lipin.testNow")?.let(LocalDateTime::parse) ?: LocalDateTime.of(2026, 12, 31, 10, 0))
+        .also { moment -> SheetConfig.clock = { moment } }
+
     val today: LocalDate = SheetConfig.logicalToday()
 
     private val shirts = listOf("Sky blue", "White linen", "Olive check", "Maroon", "Navy dots")
@@ -69,7 +77,8 @@ object SampleData {
         DayProgress(date, (total - missing).coerceAtLeast(1), total)
     }
 
-    private val days = generateSequence(SheetConfig.FIRST_DAY) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.toList()
+    /** This year so far: each year has its own tabs. */
+    private val days = generateSequence(LocalDate.of(today.year, 1, 1)) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.toList()
 
     val records: List<DayRecord> = days.map { date ->
         val n = date.dayOfYear

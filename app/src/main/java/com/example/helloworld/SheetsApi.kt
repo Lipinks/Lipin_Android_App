@@ -4,7 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The Google Sheets API answered with an error, for example 404 when the sheet ID is wrong. */
-class SheetsApiException(val httpCode: Int, message: String) : Exception(message)
+class SheetsApiException(val httpCode: Int, message: String) : Exception(message) {
+    /** Google couldn't find the tab a range names: a new year's tab that isn't in the sheet yet, for one. */
+    val isMissingTab: Boolean get() = httpCode == 400 && "Unable to parse range" in message.orEmpty()
+}
 
 /** A thin wrapper around the Google Sheets REST API (v4) for one spreadsheet. */
 class SheetsApi(

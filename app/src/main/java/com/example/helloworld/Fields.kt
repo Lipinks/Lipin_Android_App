@@ -86,7 +86,7 @@ private val TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 /** Every field is at least this tall, so ones side by side line up. */
 internal val FIELD_HEIGHT = 62.dp
 
-private fun nowToTheMinute(): LocalTime = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
+private fun nowToTheMinute(): LocalTime = SheetConfig.clock().toLocalTime().truncatedTo(ChronoUnit.MINUTES)
 
 /** The box behind a field: soft grey while empty, soft teal once it's filled in. */
 @Composable

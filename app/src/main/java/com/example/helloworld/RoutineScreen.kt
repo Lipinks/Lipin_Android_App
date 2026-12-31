@@ -175,7 +175,7 @@ fun DayScreen(
                 Phase.MISSING -> MessageCard(
                     emoji = "📅",
                     title = "No row for this date",
-                    body = "The row for ${date.format(LONG_DAY)} is not present in the '${SheetConfig.TAB_NAME}' tab of your sheet.",
+                    body = "The row for ${date.format(LONG_DAY)} is not present in the '${SheetConfig.tabName(date.year)}' tab of your sheet.",
                     actionLabel = "Check again",
                     onAction = viewModel::refresh,
                 )
@@ -252,7 +252,7 @@ fun DiscardDialog(text: String, onKeep: () -> Unit, onDiscard: () -> Unit) {
     )
 }
 
-/** A month calendar limited to [days], normally 2026. */
+/** A month calendar limited to [days], normally every date the app can open. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarDialog(

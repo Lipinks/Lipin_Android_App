@@ -11,7 +11,7 @@ import java.io.IOException
 fun friendlyMessage(
     e: Exception,
     packageName: String,
-    tabName: String = SheetConfig.TAB_NAME,
+    tabName: String = SheetConfig.tabName(SheetConfig.thisYear),
     idSetting: String = "SPREADSHEET_ID in SheetConfig",
 ): String {
     val message = e.message.orEmpty()
@@ -24,8 +24,10 @@ fun friendlyMessage(
             "No internet connection."
         e is ApiException ->
             "Google sign-in failed (code ${e.statusCode})."
-        e is SheetsApiException && e.httpCode == 400 && "Unable to parse range" in message ->
-            "The sheet has no tab named '$tabName'."
+        e is SheetsApiException && e.isMissingTab ->
+            // Google names the tab it looked for, which is the surest one to show.
+            "Your sheet has no tab named '${MISSING_TAB.find(message)?.groupValues?.get(1)?.replace("''", "'") ?: tabName}'. " +
+                "Add it, laid out like last year's tab."
         e is SheetsApiException && e.httpCode == 400 && "not supported for this document" in message ->
             "This file is stored in Drive as Excel (.xlsx), which the Sheets API can't use. Open it " +
                 "in Google Sheets, choose File → Save as Google Sheets, and put the new file's ID " +
@@ -45,6 +47,8 @@ fun friendlyMessage(
             "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
     }
 }
+
+private val MISSING_TAB = Regex("""Unable to parse range: '?(.+?)'?!""")
 
 /** Said when a change reached the sheet but reading it back failed. What went wrong follows it. */
 const val SAVED_NOT_REFRESHED = "It's saved in your sheet, but this page couldn't be refreshed. Tap refresh."

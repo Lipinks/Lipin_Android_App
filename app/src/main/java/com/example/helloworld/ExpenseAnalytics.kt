@@ -142,7 +142,7 @@ fun ExpenseAnalytics(
 ) {
     val stats = remember(data, month, includeFamily, wholeYear) { ExpenseStats(data, month, includeFamily, wholeYear) }
     val monthName = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-    val scopeName = if (wholeYear) "2026" else monthName
+    val scopeName = if (wholeYear) "${month.year}" else monthName
     val lipin = MaterialTheme.lipin
     var series by rememberSaveable { mutableStateOf(MonthlySeries.EXPENSE) }
     // The category opened in "Where it went" and the mode opened in "How you paid", to list their
@@ -169,7 +169,7 @@ fun ExpenseAnalytics(
                 if (stats.monthIncome > 0) {
                     ShareLine((stats.monthExpense / stats.monthIncome).toFloat(), lipin.expense)
                 }
-                Note("2026 so far: income ${formatMoney(stats.yearIncome)} · expense ${formatMoney(stats.yearExpense)}")
+                Note("${month.year} so far: income ${formatMoney(stats.yearIncome)} · expense ${formatMoney(stats.yearExpense)}")
             }
         }
 
@@ -200,7 +200,7 @@ fun ExpenseAnalytics(
             Row(Modifier.padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Breakdown for", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Segmented(
-                    options = listOf(false to monthName, true to "All 2026"),
+                    options = listOf(false to monthName, true to "All ${month.year}"),
                     selected = wholeYear,
                     onSelect = onWholeYearChange,
                     modifier = Modifier.width(210.dp),

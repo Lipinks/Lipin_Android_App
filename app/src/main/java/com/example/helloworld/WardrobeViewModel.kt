@@ -113,7 +113,18 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
         loadingHistory = true
         viewModelScope.launch {
             try {
-                history = RoutineRepository(sheets()).loadOutfitHistory()
+                val repository = RoutineRepository(sheets())
+                val year = SheetConfig.thisYear
+                // Last year's days too, so in January the queue still knows what was worn longest ago.
+                // Their tab may be missing or laid out differently: then this year's days are all there is.
+                val before = if (year <= SheetConfig.FIRST_YEAR) emptyMap() else try {
+                    repository.loadOutfitHistory(year - 1)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emptyMap()
+                }
+                history = before + repository.loadOutfitHistory(year)
                 historyError = null
             } catch (e: CancellationException) {
                 throw e

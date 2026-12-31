@@ -43,7 +43,7 @@ data class MoviePicker(
 )
 
 /**
- * What you watched in 2026 for the Movies page, and TMDB's titles and posters for it and for
+ * What you watched in a year for the Movies page, and TMDB's titles and posters for it and for
  * Daily entry. TMDB is only asked about titles it hasn't been asked about before.
  */
 class MoviesViewModel(application: Application) : AndroidViewModel(application) {
@@ -83,8 +83,15 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
 
     private val year: MovieYear get() = (state as? MoviesState.Ready)?.year ?: MovieYear(emptyMap())
 
+    /** Another year's month reads that year's tab. */
     fun selectMonth(newMonth: YearMonth) {
+        val otherYear = newMonth.year != month.year
         month = newMonth
+        if (otherYear) {
+            job?.cancel()
+            state = MoviesState.Loading
+            reload()
+        }
     }
 
     /** Reads the year from the sheet, then looks up any new titles. */
@@ -94,11 +101,11 @@ class MoviesViewModel(application: Application) : AndroidViewModel(application) 
         job = viewModelScope.launch {
             try {
                 val token = googleAuth.accessToken() ?: throw SignInNeededException()
-                show(MovieYear(RoutineRepository(SheetsApi(token)).loadMovies()))
+                show(MovieYear(RoutineRepository(SheetsApi(token)).loadMovies(month.year)))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val message = friendlyMessage(e, getApplication<Application>().packageName)
+                val message = friendlyMessage(e, getApplication<Application>().packageName, tabName = SheetConfig.tabName(month.year))
                 if (state is MoviesState.Ready) error = message else state = MoviesState.Failed(message)
             } finally {
                 refreshing = false

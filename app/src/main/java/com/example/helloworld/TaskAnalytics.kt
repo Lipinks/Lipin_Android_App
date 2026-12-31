@@ -44,12 +44,12 @@ private val NO_FILL = Color(0xFFCBD5E1)
 
 /**
  * How many days you've spent on each task: the task you're on now, then the totals for the whole
- * of 2026 or for one month. Reads only what the Tasks tab already loaded.
+ * of the year or for one month. Reads only what the Tasks tab already loaded.
  */
 @Composable
 fun TaskAnalytics(data: TaskData, month: YearMonth?) {
     val stats = remember(data, month) { TaskStats(data, month) }
-    val periodName = month?.month?.getDisplayName(TextStyle.FULL, Locale.ENGLISH) ?: "${SheetConfig.FIRST_DAY.year}"
+    val periodName = month?.month?.getDisplayName(TextStyle.FULL, Locale.ENGLISH) ?: "${data.year ?: SheetConfig.thisYear}"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -87,7 +87,7 @@ private fun CurrentTaskCard(current: CurrentTask) {
             Text(current.task, style = MaterialTheme.typography.headlineSmall, color = ink)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Since ${current.since.format(SINCE)} · ${dayCount(current.totalDays)} in ${SheetConfig.FIRST_DAY.year}",
+                text = "Since ${current.since.format(SINCE)} · ${dayCount(current.totalDays)} in ${current.since.year}",
                 style = MaterialTheme.typography.bodySmall,
                 color = ink.copy(alpha = 0.8f),
             )

@@ -200,7 +200,7 @@ class MoviesTest {
         val api = SheetsApi("token", "sheet") { _, _, _, _ ->
             JSONObject().put("sheets", JSONArray().put(JSONObject().put("data", JSONArray().put(JSONObject().put("rowData", dates)).put(JSONObject().put("rowData", movies)))))
         }
-        val days = runBlocking { RoutineRepository(api).loadMovies() }
+        val days = runBlocking { RoutineRepository(api).loadMovies(2026) }
         assertEquals(mapOf(monday to listOf("1917"), monday.plusDays(2) to listOf("Up", "Dark S01E01")), days.mapValues { d -> d.value.map { it.text } })
     }
 }

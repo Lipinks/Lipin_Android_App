@@ -99,7 +99,7 @@ fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
                         OthersButton()
                     },
                 ) {
-                    MonthStrip(viewModel.analyticsMonth, viewModel::selectAnalyticsMonth, allLabel = "All ${SheetConfig.FIRST_DAY.year}")
+                    MonthStrip(viewModel.analyticsMonth, viewModel::selectAnalyticsMonth, allLabel = "All ${date.year}", year = date.year)
                 }
             }
         },
@@ -129,7 +129,7 @@ fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
                     emoji = "📅",
                     title = "No row for this date",
                     body = "The row for ${date.format(LONG_DAY)} ${date.year} is not present in the " +
-                        "'${TaskConfig.TAB_NAME}' tab of your sheet.",
+                        "'${TaskConfig.tabName(date.year)}' tab of your sheet.",
                     actionLabel = "Check again",
                     onAction = { viewModel.reload() },
                 )

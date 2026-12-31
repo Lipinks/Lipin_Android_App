@@ -11,7 +11,7 @@ data class DayProgress(val date: LocalDate, val filled: Int, val total: Int) {
 object RecentDays {
     const val COUNT = 7
 
-    /** The 7 days before [today], oldest first, leaving out any before or after 2026. */
+    /** The 7 days before [today], oldest first, leaving out any the app has no sheet for. */
     fun window(today: LocalDate): List<LocalDate> =
         (COUNT downTo 1).map { today.minusDays(it.toLong()) }.filter { SheetConfig.isInRange(it) }
 

@@ -43,9 +43,9 @@ object WidgetState {
     /** True if [prefs] belong to [date]; otherwise the stored times are from another day. */
     fun isFor(prefs: Preferences, date: LocalDate): Boolean = prefs[DATE] == date.toString()
 
-    /** The bar for [today], or null if it hasn't been loaded yet. */
+    /** The bar for [today], or null if it hasn't been loaded yet, or was loaded for another year: each year counts afresh. */
     fun streak(prefs: Preferences, today: LocalDate): LnsStreak? {
-        val date = prefs[STREAK_DATE]?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+        val date = prefs[STREAK_DATE]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it.year == today.year } ?: return null
         val current = prefs[STREAK_CURRENT] ?: return null
         val longest = prefs[STREAK_LONGEST] ?: return null
         return LnsStreak(current, longest).on(date, today)

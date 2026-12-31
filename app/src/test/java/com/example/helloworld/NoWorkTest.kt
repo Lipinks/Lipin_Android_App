@@ -223,7 +223,7 @@ class NoWorkTest {
                 }
             }
         }
-        val repository = TaskRepository(api)
+        val repository = TaskRepository(api, 2026)
         assertEquals(66, repository.moveNoWork())
         assertEquals(1, sent.size)
         assertEquals(66, repository.load().blocks.filter { it.task == "No work" }.sumOf { it.end - it.start + 1 })

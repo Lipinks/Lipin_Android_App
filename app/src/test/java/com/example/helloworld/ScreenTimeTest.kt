@@ -54,9 +54,14 @@ class ScreenTimeTest {
         assertEquals(december(21, 22, 27, 28), ScreenTime.daysToSave(known, today, null))
         assertEquals(december(28), ScreenTime.daysToSave(known, today, LocalDate.of(2026, 12, 27)))
         assertEquals(emptyList<LocalDate>(), ScreenTime.daysToSave(known, today, LocalDate.of(2026, 12, 28)))
-        // The tab ends on 31 December.
+        // Over New Year the days go on: December's to the old year's tab, January's to the new one.
         val overNewYear = (0L..4L).map { LocalDate.of(2026, 12, 30).plusDays(it) }.toSet()
-        assertEquals(december(31), ScreenTime.daysToSave(overNewYear, LocalDate.of(2027, 1, 3), LocalDate.of(2026, 12, 30)))
+        at(LocalDateTime.of(2027, 1, 3, 10, 0)) {
+            assertEquals(
+                december(31) + listOf(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2)),
+                ScreenTime.daysToSave(overNewYear, LocalDate.of(2027, 1, 3), LocalDate.of(2026, 12, 30)),
+            )
+        }
     }
 
     private val names = mapOf("chat" to "WhatsApp", "game" to "Free Fire", "web" to "Chrome", "mail" to "Gmail")

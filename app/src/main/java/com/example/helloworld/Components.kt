@@ -619,17 +619,21 @@ fun <T> Segmented(
 }
 
 /**
- * The year's months in one row, under a page's name. [allLabel] adds the whole year in front
- * (null as the month). The chosen month is kept in view.
+ * A year's months in one row, under a page's name. [allLabel] adds the whole year in front
+ * (null as the month). The chosen month is kept in view. With [otherYears], the two ends lead to
+ * the years the app has before and after [year]: last December, and next January.
  */
 @Composable
 fun MonthStrip(
     selected: YearMonth?,
     onSelect: (YearMonth?) -> Unit,
     allLabel: String? = null,
+    year: Int = selected?.year ?: SheetConfig.thisYear,
+    otherYears: Boolean = allLabel == null,
 ) {
-    val year = SheetConfig.FIRST_DAY.year
-    val months = remember(allLabel) { (if (allLabel != null) listOf<YearMonth?>(null) else emptyList()) + (1..12).map { YearMonth.of(year, it) } }
+    val before = (year - 1).takeIf { otherYears && it >= SheetConfig.FIRST_YEAR }
+    val after = (year + 1).takeIf { otherYears && it <= SheetConfig.thisYear }
+    val months = remember(allLabel, year) { (if (allLabel != null) listOf<YearMonth?>(null) else emptyList()) + (1..12).map { YearMonth.of(year, it) } }
     val index = months.indexOf(selected).coerceAtLeast(0)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (index - 2).coerceAtLeast(0))
     LaunchedEffect(index) { list.animateScrollToItem((index - 2).coerceAtLeast(0)) }
@@ -639,6 +643,7 @@ fun MonthStrip(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).selectableGroup(),
     ) {
+        if (before != null) item(key = "before") { YearStep("‹ $before", "Go to $before") { onSelect(YearMonth.of(before, 12)) } }
         items(months, key = { it?.monthValue ?: 0 }) { month ->
             val chosen = month == selected
             val colors = MaterialTheme.colorScheme
@@ -660,6 +665,22 @@ fun MonthStrip(
                 )
             }
         }
+        if (after != null) item(key = "after") { YearStep("$after ›", "Go to $after") { onSelect(YearMonth.of(after, 1)) } }
+    }
+}
+
+/** At an end of the months: opens the year next to this one. */
+@Composable
+private fun YearStep(text: String, description: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .height(38.dp)
+            .clip(CHIP_SHAPE)
+            .clickable(onClickLabel = description, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
     }
 }
 

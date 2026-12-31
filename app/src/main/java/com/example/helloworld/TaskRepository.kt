@@ -7,13 +7,13 @@ import java.time.LocalDate
 import kotlin.math.floor
 
 /**
- * Reads and writes the Daily Tasks 2026 tab: Task (E, merged per run of days), Remarks (F)
+ * Reads and writes one year's Daily Tasks tab: Task (E, merged per run of days), Remarks (F)
  * and "Is worth it?" (G, the task's running day count). Month, Week no., Date and Day are
  * never touched.
  */
-class TaskRepository(private val api: SheetsApi) {
+class TaskRepository(private val api: SheetsApi, year: Int = SheetConfig.thisYear) {
 
-    private val tab = TaskConfig.TAB_NAME
+    private val tab = TaskConfig.tabName(year)
     private val quotedTab = "'" + tab.replace("'", "''") + "'"
 
     suspend fun load(): TaskData {

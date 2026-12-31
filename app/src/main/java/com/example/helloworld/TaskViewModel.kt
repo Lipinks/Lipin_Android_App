@@ -38,7 +38,7 @@ data class TaskDraft(
 /** What the Tasks tab shows. */
 enum class TaskView { DAY, ANALYTICS }
 
-/** Loads the Daily Tasks 2026 tab and saves a day's remarks and task. */
+/** Loads a year's Daily Tasks tab and saves a day's remarks and task. */
 class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
     var state by mutableStateOf<TaskState>(TaskState.Loading)
@@ -130,9 +130,11 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         if (loadJob?.isActive == true) return
         refreshing = true
         val edited = isDirty && !discard
+        val year = date.year
+        readYear = year
         loadJob = viewModelScope.launch {
             try {
-                val fresh = repository().load()
+                val fresh = repository(year).load()
                 state = TaskState.Ready(fresh)
                 error = null
                 if (draft?.date != date || !edited) resetDraft(fresh)
@@ -146,9 +148,22 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** The year whose tab was last asked for, for when there's no tab on screen to tell it by (it may be missing). */
+    private var readYear: Int? = null
+
     fun showDate(newDate: LocalDate) {
         date = SheetConfig.clamp(newDate)
-        data?.let(::resetDraft)
+        val loaded = data?.year ?: readYear
+        if (loaded != null && loaded != date.year) {
+            // Another year's days are in that year's tab.
+            loadJob?.cancel()
+            analyticsMonth = null
+            draft = null
+            state = TaskState.Loading
+            reload()
+        } else {
+            data?.let(::resetDraft)
+        }
     }
 
     private var today = SheetConfig.logicalToday()
@@ -203,7 +218,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         saving = true
         viewModelScope.launch {
             try {
-                val repo = repository()
+                val repo = repository(forDate.year)
                 val done = repo.save(forDate, d.remarks.trim(), choice, status, row.remarks)
                 messageChannel.send(
                     when (done) {
@@ -251,7 +266,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         moving = true
         viewModelScope.launch {
             try {
-                val repo = repository()
+                val repo = repository(date.year)
                 val moved = repo.moveNoWork(leftUntil)
                 messageChannel.send(if (moved == 1) "1 day moved to No work ✓" else "$moved days moved to No work ✓")
                 val edited = isDirty
@@ -293,15 +308,15 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private suspend fun repository(): TaskRepository {
+    private suspend fun repository(year: Int): TaskRepository {
         val token = googleAuth.accessToken() ?: throw SignInNeededException()
-        return TaskRepository(SheetsApi(token, TaskConfig.SPREADSHEET_ID))
+        return TaskRepository(SheetsApi(token, TaskConfig.SPREADSHEET_ID), year)
     }
 
     private fun describe(e: Exception): String = friendlyMessage(
         e,
         getApplication<Application>().packageName,
-        tabName = TaskConfig.TAB_NAME,
+        tabName = TaskConfig.tabName(date.year),
         idSetting = "TaskConfig.SPREADSHEET_ID",
     )
 }

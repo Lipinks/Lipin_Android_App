@@ -198,7 +198,7 @@ fun ClothesEditor(draft: ClothesDraft, wardrobe: WardrobeViewModel, listed: Map<
         )
     }
     if (pickingDate) {
-        val today = LocalDate.now()
+        val today = SheetConfig.calendarToday()
         CalendarDialog(
             current = Detail.isoDate(draft.detail(Detail.PURCHASED)) ?: today,
             onDismiss = { pickingDate = false },
@@ -238,8 +238,11 @@ fun ClothesEditor(draft: ClothesDraft, wardrobe: WardrobeViewModel, listed: Map<
 private fun wornSummary(garment: Garment, wardrobe: WardrobeViewModel): String? {
     val kind = garment.kind ?: return null
     val worn = WardrobeQueue.order(listOf(garment), wardrobe.history, kind).firstOrNull() ?: return null
-    if (worn.lastWorn == null) return "Not worn yet this year"
-    return "Worn ${worn.timesWorn}× this year · ${WardrobeQueue.lastWornLabel(worn.lastWorn, SheetConfig.logicalToday()).lowercase()}"
+    if (worn.lastWorn == null) return "Not worn yet"
+    // The days go back into last year, so the queue is right in January; the count is this year's.
+    val year = SheetConfig.thisYear
+    val times = WardrobeQueue.order(listOf(garment), wardrobe.history.filterKeys { it.year == year }, kind).firstOrNull()?.timesWorn ?: 0
+    return "Worn $times× this year · ${WardrobeQueue.lastWornLabel(worn.lastWorn, SheetConfig.logicalToday()).lowercase()}"
 }
 
 /** The photo; tap it to pick one, or to replace it. */

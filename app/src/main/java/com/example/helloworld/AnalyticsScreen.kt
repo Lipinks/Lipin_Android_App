@@ -43,7 +43,7 @@ import java.util.Locale
 import kotlinx.coroutines.flow.map
 
 /**
- * Month-by-month charts and summaries, read from the DR 2026 tab, and each week's most used apps.
+ * Month-by-month charts and summaries, read from the year's DR tab, and each week's most used apps.
  * Never changes the sheet.
  */
 @Composable
@@ -252,7 +252,7 @@ private fun LnsCard(stats: MonthStats, monthName: String) {
                     else -> "$since days"
                 },
                 label = when (since) {
-                    null -> "no LNS yet in ${SheetConfig.FIRST_DAY.year}"
+                    null -> "no LNS yet in ${stats.month.year}"
                     0L -> "is LNS"
                     else -> "since your last LNS"
                 },
@@ -268,7 +268,7 @@ private fun LnsCard(stats: MonthStats, monthName: String) {
         }
         if (yearRun != null) {
             Text(
-                text = "Longest in ${SheetConfig.FIRST_DAY.year}: ${yearRun.days} day${if (yearRun.days == 1) "" else "s"} " +
+                text = "Longest in ${stats.month.year}: ${yearRun.days} day${if (yearRun.days == 1) "" else "s"} " +
                     "without LNS (${formatRun(yearRun)})",
                 style = MaterialTheme.typography.bodySmall,
                 color = ink.copy(alpha = 0.88f),

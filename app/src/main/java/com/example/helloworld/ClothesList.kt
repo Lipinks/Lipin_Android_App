@@ -11,14 +11,14 @@ class ClothesListException(message: String) : Exception(message)
  * Every choice in them has its own colour, so a list is read whole (colours included) and written
  * back with only the new name added.
  */
-class ClothesList(private val api: SheetsApi) {
+class ClothesList(private val api: SheetsApi, private val year: Int = SheetConfig.thisYear) {
 
     /**
      * Adds [names] to [kind]'s dropdown on every day that has one. Names already there are left
      * alone, and so are the cells' values.
      */
     suspend fun add(kind: GarmentKind, names: List<String>) {
-        val tab = "'${SheetConfig.TAB_NAME}'"
+        val tab = "'${SheetConfig.tabName(year)}'"
         val column = kind.field.column
         val sheet = api.getCells(
             "$tab!$column:$column",
@@ -30,7 +30,7 @@ class ClothesList(private val api: SheetsApi) {
 
         val heading = cells.firstOrNull()?.optString("formattedValue").orEmpty().trim()
         if (!heading.equals(kind.field.header, ignoreCase = true)) {
-            throw ClothesListException("Column $column of ${SheetConfig.TAB_NAME} is headed \"$heading\", not \"${kind.field.header}\", so its list was left alone.")
+            throw ClothesListException("Column $column of ${SheetConfig.tabName(year)} is headed \"$heading\", not \"${kind.field.header}\", so its list was left alone.")
         }
         val lists = cells.map(::choices)
         if (lists.all { it == null }) throw ClothesListException("The ${kind.label} column has no dropdown list to add to.")

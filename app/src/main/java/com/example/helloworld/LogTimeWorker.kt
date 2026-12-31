@@ -47,7 +47,7 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val repository = RoutineRepository(SheetsApi(token))
             val loaded = repository.load(date)
             if (loaded == null) {
-                WidgetState.finish(context, date, field, times = null, message = "No row for this date in ${SheetConfig.TAB_NAME}.")
+                WidgetState.finish(context, date, field, times = null, message = "No row for this date in ${SheetConfig.tabName(date.year)}.")
                 return Result.success()
             }
             var entry = loaded.entry
@@ -71,7 +71,7 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         } catch (e: Exception) {
             WidgetState.finish(
                 context, date, field, times = null,
-                message = "$failed: ${friendlyMessage(e, context.packageName)} Tap again.",
+                message = "$failed: ${friendlyMessage(e, context.packageName, tabName = SheetConfig.tabName(date.year))} Tap again.",
             )
         }
         return Result.success()
@@ -82,7 +82,7 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
      * so a failure here only keeps the bar as it was.
      */
     private suspend fun loadStreak(repository: RoutineRepository, date: LocalDate): LnsStreak? = try {
-        LnsStreak.of(repository.loadLnsDates(), date)
+        LnsStreak.of(repository.loadLnsDates(date.year), date)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

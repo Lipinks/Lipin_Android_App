@@ -34,7 +34,7 @@ data class DayRun(val start: LocalDate, val end: LocalDate) {
 /**
  * The widget's "Days without ⏳" bar. [current] is today's run of days without ⏳, counting
  * today until it's ticked (the same number as "days since last ⏳" in Analytics). [longest] is the
- * longest 2026 run that ended before the current one started, so the current run can beat it.
+ * longest run of the year that ended before the current one started, so the current run can beat it.
  */
 data class LnsStreak(val current: Int, val longest: Int) {
     /** The current run is longer than every earlier run this year. */
@@ -53,20 +53,20 @@ data class LnsStreak(val current: Int, val longest: Int) {
     /**
      * This run as it would be on [day], if it was worked out on [computedFor]: each day in
      * between adds one, since no ⏳ can be ticked there without the app refreshing the widget.
+     * It stops at the end of its year, where the next year's count begins.
      */
     fun on(computedFor: LocalDate, day: LocalDate): LnsStreak {
-        val days = ChronoUnit.DAYS.between(computedFor, minOf(day, SheetConfig.LAST_DAY))
+        val days = ChronoUnit.DAYS.between(computedFor, minOf(day, LocalDate.of(computedFor.year, 12, 31)))
         return if (days > 0) copy(current = current + days.toInt()) else this
     }
 
     companion object {
-        /** Works the runs out from the 2026 days whose ⏳ is ticked, up to [today]. */
+        /** Works the runs out from the days of [today]'s year whose ⏳ is ticked, up to [today]. */
         fun of(lnsDates: Set<LocalDate>, today: LocalDate): LnsStreak {
-            val end = minOf(today, SheetConfig.LAST_DAY)
             var run = 0
             var longest = 0
-            var day = SheetConfig.FIRST_DAY
-            while (!day.isAfter(end)) {
+            var day = LocalDate.of(today.year, 1, 1)
+            while (!day.isAfter(today)) {
                 if (day in lnsDates) {
                     longest = maxOf(longest, run)
                     run = 0
@@ -99,10 +99,10 @@ class MonthStats(val month: YearMonth, records: List<DayRecord>, today: LocalDat
         to = month.atEndOfMonth().let { if (it.isAfter(today)) today else it },
     )
 
-    /** The same for the whole of 2026 so far. */
+    /** The same for the whole of the month's year, up to today. */
     val longestWithoutLnsInYear: DayRun? = longestRunWithoutLns(
-        from = SheetConfig.FIRST_DAY,
-        to = if (today.isAfter(SheetConfig.LAST_DAY)) SheetConfig.LAST_DAY else today,
+        from = LocalDate.of(month.year, 1, 1),
+        to = LocalDate.of(month.year, 12, 31).let { if (it.isAfter(today)) today else it },
     )
 
     /** The most recent LNS day up to today, in any month. */

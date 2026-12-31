@@ -12,7 +12,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import java.time.YearMonth
 
 enum class ExpenseView { ENTRIES, ANALYTICS }
@@ -23,12 +22,12 @@ sealed interface ExpenseState {
     data class Ready(val data: ExpenseData) : ExpenseState
 }
 
-/** Loads the DE 2026 tab, and adds or edits entries in it. */
+/** Loads a year's expenses tab, and adds or edits entries in it. */
 class ExpenseViewModel(application: Application) : AndroidViewModel(application) {
 
     var state by mutableStateOf<ExpenseState>(ExpenseState.Loading)
         private set
-    var month by mutableStateOf(YearMonth.from(SheetConfig.clamp(LocalDate.now())))
+    var month by mutableStateOf(YearMonth.from(SheetConfig.clamp(SheetConfig.calendarToday())))
         private set
 
     /** Like the "Add Family" box in your Analytics tab: off leaves family expenses out of totals. */
@@ -85,7 +84,16 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun selectMonth(newMonth: YearMonth) { month = newMonth }
+    /** Another year's month reads that year's tab. */
+    fun selectMonth(newMonth: YearMonth) {
+        val otherYear = newMonth.year != month.year
+        month = newMonth
+        if (otherYear) {
+            loadJob?.cancel()
+            state = ExpenseState.Loading
+            reload()
+        }
+    }
     fun changeIncludeFamily(include: Boolean) { includeFamily = include }
     fun changeWholeYear(year: Boolean) { wholeYear = year }
 
@@ -99,9 +107,10 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         refreshing = true
+        val year = month.year
         loadJob = viewModelScope.launch {
             try {
-                state = ExpenseState.Ready(repository().load())
+                state = ExpenseState.Ready(repository(year).load())
                 error = null
             } catch (e: CancellationException) {
                 throw e
@@ -140,11 +149,17 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val entry = current.toTransaction()
+        val original = current.original
+        // Each year has its own tab, and an entry stays in the one it's in.
+        val year = original?.date?.year ?: entry.date.year
+        if (entry.date.year != year) {
+            messageChannel.trySend("An entry can't move to another year here. Change its date in the sheet.")
+            return
+        }
         saving = true
         viewModelScope.launch {
             try {
-                val repo = repository()
-                val original = current.original
+                val repo = repository(year)
                 if (original == null) repo.add(entry, data.modes, data.categories) else repo.update(original, entry)
                 draft = null
                 month = YearMonth.from(entry.date)
@@ -170,15 +185,15 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun repository(): ExpenseRepository {
+    private suspend fun repository(year: Int): ExpenseRepository {
         val token = googleAuth.accessToken() ?: throw SignInNeededException()
-        return ExpenseRepository(SheetsApi(token, ExpenseConfig.SPREADSHEET_ID))
+        return ExpenseRepository(SheetsApi(token, ExpenseConfig.SPREADSHEET_ID), year)
     }
 
     private fun describe(e: Exception): String = friendlyMessage(
         e,
         getApplication<Application>().packageName,
-        tabName = ExpenseConfig.TAB_NAME,
+        tabName = ExpenseConfig.tabName(month.year),
         idSetting = "ExpenseConfig.SPREADSHEET_ID",
     )
 }

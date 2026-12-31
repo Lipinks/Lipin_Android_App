@@ -17,7 +17,7 @@ sealed interface AnalyticsState {
     data class Ready(val records: List<DayRecord>) : AnalyticsState
 }
 
-/** Loads the whole 2026 tab for the Analytics screen and remembers the chosen month. */
+/** Loads a year's whole tab for the Analytics screen and remembers the chosen month. */
 class AnalyticsViewModel(application: Application) : AndroidViewModel(application) {
 
     var state by mutableStateOf<AnalyticsState>(AnalyticsState.Loading)
@@ -37,25 +37,33 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     private val googleAuth = GoogleAuth(application)
     private var job: Job? = null
 
+    /** Another year's month reads that year's tab. */
     fun selectMonth(newMonth: YearMonth) {
+        val otherYear = newMonth.year != month.year
         month = newMonth
+        if (otherYear) {
+            job?.cancel()
+            state = AnalyticsState.Loading
+            reload()
+        }
     }
 
     /** Fetches the latest data. Called each time you land on the Analytics tab, so new entries show up. */
     fun reload() {
         if (job?.isActive == true) return
         refreshing = true
+        val year = month.year
         job = viewModelScope.launch {
             try {
                 val token = googleAuth.accessToken() ?: throw SignInNeededException()
-                val records = RoutineRepository(SheetsApi(token)).loadYear()
+                val records = RoutineRepository(SheetsApi(token)).loadYear(year)
                 state = AnalyticsState.Ready(records)
                 error = null
-                showStreakOnWidget(records)
+                if (year == SheetConfig.logicalDate().year) showStreakOnWidget(records)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val message = friendlyMessage(e, getApplication<Application>().packageName)
+                val message = friendlyMessage(e, getApplication<Application>().packageName, tabName = SheetConfig.tabName(year))
                 if (state is AnalyticsState.Ready) error = message else state = AnalyticsState.Failed(message)
             } finally {
                 refreshing = false

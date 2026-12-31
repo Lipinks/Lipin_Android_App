@@ -89,8 +89,8 @@ data class ExpenseDraft(
         /** A new entry for now, using the payment mode you used last. */
         fun forNew(lastMode: String): ExpenseDraft = ExpenseDraft(
             original = null,
-            date = SheetConfig.clamp(LocalDate.now()),
-            time = LocalTime.now().truncatedTo(ChronoUnit.MINUTES),
+            date = SheetConfig.clamp(SheetConfig.calendarToday()),
+            time = SheetConfig.clock().toLocalTime().truncatedTo(ChronoUnit.MINUTES),
             mode = lastMode,
             isIncome = false,
             amountText = "",

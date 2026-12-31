@@ -71,7 +71,7 @@ sealed interface ScreenTimeState {
 
 /** Adds up the time each app was on screen, a calendar day (midnight to midnight) at a time. */
 object ScreenTime {
-    /** The column of DR 2026 that holds each day's top apps. Only [ScreenTimeWorker] writes there. */
+    /** The column of each year's DR tab that holds each day's top apps. Only [ScreenTimeWorker] writes there. */
     const val COLUMN = "AE"
     const val HEADER = "Top Apps"
 
@@ -107,7 +107,7 @@ object ScreenTime {
         return total
     }
 
-    /** The finished days in [known] that still have to go to the sheet: the 2026 ones after [savedUntil]. */
+    /** The finished days in [known] that still have to go to the sheet: the ones after [savedUntil] that the app has a sheet for. */
     fun daysToSave(known: Set<LocalDate>, today: LocalDate, savedUntil: LocalDate?): List<LocalDate> =
         known.filter { it.isBefore(today) && (savedUntil == null || it.isAfter(savedUntil)) && SheetConfig.isInRange(it) }.sorted()
 

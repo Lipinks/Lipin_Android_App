@@ -38,7 +38,7 @@ class ExpenseRepositoryTest {
             else -> JSONObject()
         }
     }
-    private val repository = ExpenseRepository(api)
+    private val repository = ExpenseRepository(api, 2026)
 
     private fun values(range: String): JSONArray {
         val cells = range.substringAfter('!')
@@ -82,7 +82,7 @@ class ExpenseRepositoryTest {
         val data = repository.load()
         assertEquals(listOf(2 to dec30, 4 to LocalDate.of(2026, 12, 31)), data.transactions.map { it.row to it.date })
         assertEquals(listOf(3), data.unreadable)
-        assertEquals("Row 3 of ${ExpenseConfig.TAB_NAME} has no date Lipin can read, so it isn't listed. Fix the date in the sheet.", unreadableRows(data.unreadable))
+        assertEquals("Row 3 of DE 2026 has no date Lipin can read, so it isn't listed. Fix the date in the sheet.", unreadableRows(data.unreadable, ExpenseConfig.tabName(2026)))
     }
 
     /** What the app only read stays as it is: here a time typed as text, which the app can't read. */

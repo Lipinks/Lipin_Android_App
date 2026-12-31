@@ -12,15 +12,15 @@ import java.time.format.ResolverStyle
 import java.util.Locale
 
 /**
- * Reads, adds and edits rows of the DE 2026 tab.
+ * Reads, adds and edits rows of one year's expenses tab ("DE 2026", "DE 2027" …).
  *
  * Columns B–K are the app's: Date, Time, Mode, Income, Expense, Catagorey, Fam., Remarks,
  * Associates, Associated ₹. Column A (the month written down the side) and L (Balance)
  * are never touched.
  */
-class ExpenseRepository(private val api: SheetsApi) {
+class ExpenseRepository(private val api: SheetsApi, year: Int = SheetConfig.thisYear) {
 
-    private val tab = ExpenseConfig.TAB_NAME
+    private val tab = ExpenseConfig.tabName(year)
     private val quotedTab = "'" + tab.replace("'", "''") + "'"
 
     suspend fun load(): ExpenseData {

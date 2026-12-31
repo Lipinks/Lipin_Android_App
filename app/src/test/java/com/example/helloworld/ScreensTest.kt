@@ -273,7 +273,7 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         compose.onNodeWithContentDescription("Next week").performClick()
         assertEquals(earlier - 1, screenTime.weeksBack)
         // Another month's charts keep the same week.
-        ViewModelProvider(compose.activity)[AnalyticsViewModel::class.java].selectMonth(java.time.YearMonth.of(2026, 6))
+        ViewModelProvider(compose.activity)[AnalyticsViewModel::class.java].selectMonth(java.time.YearMonth.of(SampleData.today.year, 6))
         compose.waitForIdle()
         compose.onNodeWithText("Top apps").assertIsDisplayed()
 
@@ -311,7 +311,7 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
         open()
         tap("Analytics")
         val analytics = ViewModelProvider(compose.activity)[AnalyticsViewModel::class.java]
-        val month = java.time.YearMonth.of(2026, 6)
+        val month = java.time.YearMonth.of(SampleData.today.year, 6)
         analytics.selectMonth(month)
         compose.waitForIdle()
         // Under the top apps, which can push it off a small screen.
