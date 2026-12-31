@@ -8,12 +8,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 /** The Movies\Series column: how it's read, written and counted. */
 class MoviesTest {
+    @get:Rule
+    val openYear = open2026()
+
 
     private fun titles(text: String) = MovieCell.parse(text).map { it.title }
 

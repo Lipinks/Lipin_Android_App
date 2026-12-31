@@ -23,7 +23,11 @@ object SampleData {
      * tests run on; -Dlipin.testNow=2027-01-04T10:00 tries another day.
      */
     private val now: LocalDateTime = (System.getProperty("lipin.testNow")?.let(LocalDateTime::parse) ?: LocalDateTime.of(2026, 12, 31, 10, 0))
-        .also { moment -> SheetConfig.clock = { moment } }
+        .also { moment ->
+            SheetConfig.clock = { moment }
+            // The sample year is open, so its days can be edited; the tests of the lock set their own.
+            YearLock.lockedThrough = moment.year - 1
+        }
 
     val today: LocalDate = SheetConfig.logicalToday()
 

@@ -122,8 +122,12 @@ class RoutineRepository(private val api: SheetsApi) {
             .distinct()
     }
 
-    /** Writes the given [fields] of [entry] into [date]'s row. Other cells are left alone. */
-    suspend fun save(date: LocalDate, entry: DayEntry, fields: List<RoutineField>) {
+    /**
+     * Writes the given [fields] of [entry] into [date]'s row. Other cells are left alone. A day
+     * that can only be viewed is refused; [today] is the day it was when you made the change.
+     */
+    suspend fun save(date: LocalDate, entry: DayEntry, fields: List<RoutineField>, today: LocalDate = SheetConfig.logicalDate()) {
+        YearLock.check(date, today)
         val tab = Tab(date.year)
         // Look the row up again, in case rows were added or removed in the sheet since loading.
         val row = findRow(tab, date)
@@ -328,11 +332,13 @@ class RoutineRepository(private val api: SheetsApi) {
 
     /**
      * Fills in the top apps of [days] in column AE ("Top Apps"). A day that already has something
-     * there keeps it, unless the new list is the same one with more apps. A date without a row is skipped.
+     * there keeps it, unless the new list is the same one with more apps. A date without a row is
+     * skipped, and so is a day of a locked year.
      */
     suspend fun saveTopApps(days: Map<LocalDate, String>) {
+        val open = days.filterKeys { YearLock.takesTopApps(it) }
         // Each year's days go to that year's tab, the older year first.
-        for ((year, ofYear) in days.entries.groupBy { it.key.year }.toSortedMap()) {
+        for ((year, ofYear) in open.entries.groupBy { it.key.year }.toSortedMap()) {
             saveTopApps(Tab(year), ofYear.associate { it.key to it.value })
         }
     }

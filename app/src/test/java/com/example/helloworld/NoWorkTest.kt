@@ -8,11 +8,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /** Moving "No work" days to their own task, on the layout the Daily Tasks 2026 tab had on 27 December 2026. */
 class NoWorkTest {
+    @get:Rule
+    val openYear = open2026()
+
 
     /** Each merged Task cell: its last row and its task (the first starts at row 2). */
     private val layout = listOf(

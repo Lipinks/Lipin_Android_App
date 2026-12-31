@@ -128,7 +128,12 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         draft = ExpenseDraft.forNew(lastMode)
     }
 
+    /** An entry of a locked day can only be viewed in the list. */
     fun startEditing(t: Transaction) {
+        if (YearLock.isReadOnly(t.date)) {
+            messageChannel.trySend(YearLock.notice(t.date.year))
+            return
+        }
         draft = ExpenseDraft.forEdit(t)
     }
 
@@ -150,6 +155,10 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         }
         val entry = current.toTransaction()
         val original = current.original
+        if (YearLock.isReadOnly(entry.date)) {
+            messageChannel.trySend(YearLock.notice(entry.date.year))
+            return
+        }
         // Each year has its own tab, and an entry stays in the one it's in.
         val year = original?.date?.year ?: entry.date.year
         if (entry.date.year != year) {

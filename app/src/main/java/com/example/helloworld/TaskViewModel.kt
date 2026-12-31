@@ -113,7 +113,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         get() {
             val d = draft ?: return false
             val row = data?.row(date) ?: return false
-            if (d.remarks.isBlank() || saving || moving) return false
+            if (d.remarks.isBlank() || saving || moving || readOnly) return false
             return when (status) {
                 DayStatus.New -> choice != null
                 DayStatus.Latest -> choice != null && (d.remarks != row.remarks || plan != null)
@@ -179,11 +179,20 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     fun showPreviousDay() = showDate(date.minusDays(1))
     fun showNextDay() = showDate(date.plusDays(1))
 
+    /** The open day can only be viewed: its year is locked. */
+    val readOnly: Boolean get() = YearLock.isReadOnly(date)
+
+    private val lockNotice = LockNotice { messageChannel.trySend(it) }
+
+    /** Says why nothing happens when a locked day is tapped. */
+    fun sayLocked() = lockNotice.say(date.year)
+
     /** Whether this day's task can still be changed. */
-    val canChangeTask: Boolean get() = status == DayStatus.New || status == DayStatus.Latest
+    val canChangeTask: Boolean get() = !readOnly && (status == DayStatus.New || status == DayStatus.Latest)
 
     /** Typing "No work" ticks the box, and taking those words out unticks it. */
     fun updateRemarks(text: String) {
+        if (readOnly) return sayLocked()
         val d = draft ?: return
         val says = NoWork.isMentionedIn(text)
         val changed = canChangeTask && says != NoWork.isMentionedIn(d.remarks)
@@ -203,8 +212,8 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The task list is frozen while the "No work" box is ticked. */
-    fun selectTask(name: String) { draft = draft?.let { if (it.noWork) it else it.copy(selected = name, creatingNew = false) } }
-    fun startNewTask() { draft = draft?.let { if (it.noWork) it else it.copy(creatingNew = true, selected = null) } }
+    fun selectTask(name: String) { draft = draft?.let { if (it.noWork || readOnly) it else it.copy(selected = name, creatingNew = false) } }
+    fun startNewTask() { draft = draft?.let { if (it.noWork || readOnly) it else it.copy(creatingNew = true, selected = null) } }
     fun updateNewName(text: String) { draft = draft?.copy(newName = text) }
     fun pickColor(color: Color) { draft = draft?.copy(newColor = color) }
 
@@ -256,9 +265,12 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Days that say "No work" but are under another task, unless you chose to leave them. */
+    /**
+     * Days that say "No work" but are under another task, unless you chose to leave them. None in
+     * a locked year: moving them would change days that can only be viewed.
+     */
     val misplacedNoWork: List<TaskRow>
-        get() = data?.misplacedNoWork(leftUntil).orEmpty()
+        get() = data?.takeUnless { tab -> tab.year?.let(YearLock::isClosed) == true }?.misplacedNoWork(leftUntil).orEmpty()
 
     /** Moves those days to the task "No work" in the sheet, and puts the day counts right. */
     fun moveNoWork() {

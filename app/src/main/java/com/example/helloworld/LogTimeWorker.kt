@@ -57,7 +57,8 @@ class LogTimeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 val existing = entry.time(field)
                 if (existing == null) {
                     entry = entry.withTime(field, time)
-                    repository.save(date, entry, listOf(field))
+                    // The day was open when you tapped, also if the save had to wait for internet.
+                    repository.save(date, entry, listOf(field), today = date)
                     reachedOffice = field == RoutineField.OFFICE_IN && FamilyMessage.isNews(date, SheetConfig.logicalDate(), existing, time)
                 } else {
                     message = alreadyMessage(field, existing)

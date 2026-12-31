@@ -190,6 +190,7 @@ private fun ExpenseEntries(
     ) {
         item(key = "totals") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (YearLock.isClosed(month.year)) LockedBanner(month.year)
                 if (error != null) ErrorBanner(error)
                 if (data.unreadable.isNotEmpty()) ErrorBanner(unreadableRows(data.unreadable, ExpenseConfig.tabName(month.year)))
                 MonthTotals(monthName, entries.income, entries.expense, entries.family)
@@ -438,8 +439,9 @@ fun ExpenseEditor(draft: ExpenseDraft, data: ExpenseData, viewModel: ExpenseView
                 onChange { it.copy(date = picked) }
             },
             confirmLabel = "OK",
-            // A new entry can be in any year the app has; one that's in the sheet stays in its year's tab.
-            days = draft.original?.date?.year?.let { LocalDate.of(it, 1, 1)..LocalDate.of(it, 12, 31) } ?: (SheetConfig.FIRST_DAY..SheetConfig.LAST_DAY),
+            // Only days that can still be changed: this year's, or just today once the year is locked.
+            // An entry that's in the sheet is one of those, so it stays in its year's tab.
+            days = YearLock.openDays(),
         )
     }
 }

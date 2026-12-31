@@ -190,28 +190,33 @@ fun DayScreen(
                     // While fading out to another state the last form has nothing left to show.
                     val ready = viewModel.day as? DayState.Ready
                     if (ready != null) {
-                        RoutineForm(
-                            date = date,
-                            entry = viewModel.entry,
-                            options = ready.options,
-                            tracked = tracked,
-                            isWeekend = DayEntry.isWeekend(date),
-                            holidayReason = viewModel.entry.holidayReason(games),
-                            onChange = viewModel::update,
-                            wardrobe = wardrobe,
-                            movies = movies,
-                            topApps = (screenTime.state as? ScreenTimeState.Ready)?.topOn(date),
-                            onManageClothes = onOpenWardrobe,
-                            onTellFamily = viewModel.entry.time(RoutineField.OFFICE_IN)?.let { officeIn ->
-                                if (onTellFamily == null || date != SheetConfig.logicalDate()) null
-                                else ({
-                                    viewModel.onFamilyTold(date)
-                                    onTellFamily(officeIn)
-                                })
-                            },
-                            onShareLocation = onShareLocation.takeIf { date == SheetConfig.logicalDate() },
-                            modifier = Modifier.nestedScroll(collapse.connection),
-                        )
+                        val locked = viewModel.readOnly
+                        Column(Modifier.fillMaxSize()) {
+                            // Above the form, so it stays in view however far the day is scrolled.
+                            if (locked) LockedBanner(date.year, LOCKED_BANNER_SPACE)
+                            RoutineForm(
+                                date = date,
+                                entry = viewModel.entry,
+                                options = ready.options,
+                                tracked = tracked,
+                                isWeekend = DayEntry.isWeekend(date),
+                                holidayReason = viewModel.entry.holidayReason(games),
+                                onChange = viewModel::update,
+                                wardrobe = wardrobe,
+                                movies = movies,
+                                topApps = (screenTime.state as? ScreenTimeState.Ready)?.topOn(date),
+                                onManageClothes = onOpenWardrobe,
+                                onTellFamily = viewModel.entry.time(RoutineField.OFFICE_IN)?.let { officeIn ->
+                                    if (onTellFamily == null || date != SheetConfig.logicalDate()) null
+                                    else ({
+                                        viewModel.onFamilyTold(date)
+                                        onTellFamily(officeIn)
+                                    })
+                                },
+                                onShareLocation = onShareLocation.takeIf { date == SheetConfig.logicalDate() },
+                                modifier = Modifier.weight(1f).nestedScroll(collapse.connection).viewOnly(locked, viewModel::sayLocked),
+                            )
+                        }
                     }
                 }
             }

@@ -8,12 +8,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.junit.Rule
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
 /** Reading, adding and changing rows of the expenses tab, against a stand-in for the sheet. */
 class ExpenseRepositoryTest {
+    @get:Rule
+    val openYear = open2026()
+
     private val headings = listOf("Mth.", "Date", "Time", "Mode", "Income", "Expense", "Catagorey", "Fam.", "Remarks", "Associates", "Associated ₹", "Balance")
 
     /** Rows 2 onwards, columns B to K, the way the sheet hands them over unformatted. */

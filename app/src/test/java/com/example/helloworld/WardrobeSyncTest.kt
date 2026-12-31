@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.Rule
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -22,6 +23,9 @@ import java.time.LocalDateTime
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class WardrobeSyncTest {
+    @get:Rule
+    val openYear = Locked(through = 2025)
+
 
     /** The Outfit Tracker tab as rows of cells, and the Shirt column's dropdown in DR 2026. */
     private class FakeSheet {

@@ -11,7 +11,7 @@ import kotlin.math.floor
  * and "Is worth it?" (G, the task's running day count). Month, Week no., Date and Day are
  * never touched.
  */
-class TaskRepository(private val api: SheetsApi, year: Int = SheetConfig.thisYear) {
+class TaskRepository(private val api: SheetsApi, private val year: Int = SheetConfig.thisYear) {
 
     private val tab = TaskConfig.tabName(year)
     private val quotedTab = "'" + tab.replace("'", "''") + "'"
@@ -89,6 +89,7 @@ class TaskRepository(private val api: SheetsApi, year: Int = SheetConfig.thisYea
         expectedStatus: DayStatus,
         originalRemarks: String,
     ): TaskPlan? {
+        YearLock.check(date)
         val data = load() // fresh, so merges and counts are worked out from the sheet as it is now
         val day = data.row(date)
             ?: throw RowMissingException("The row for this date is not present in the '$tab' tab.")
@@ -106,6 +107,7 @@ class TaskRepository(private val api: SheetsApi, year: Int = SheetConfig.thisYea
      * [leftUntil] (an epoch day) are ones you chose to leave, so they stay. Returns how many days moved.
      */
     suspend fun moveNoWork(leftUntil: Long = Long.MIN_VALUE): Int {
+        YearLock.checkYear(year)
         val data = load() // fresh, for the same reason as in save
         val days = data.misplacedNoWork(leftUntil)
         val requests = buildNoWorkRequests(data, days)

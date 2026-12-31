@@ -10,12 +10,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 
 class ScreenTimeTest {
+    @get:Rule
+    val openYear = open2026()
+
 
     private fun shown(at: Long, app: String, screen: String = "Main") = UsageEvent(at, SHOWN, app, screen)
     private fun hidden(at: Long, app: String, screen: String = "Main") = UsageEvent(at, HIDDEN, app, screen)

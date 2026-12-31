@@ -110,9 +110,9 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
     var recentDays by mutableStateOf<List<DayProgress>>(emptyList())
         private set
 
-    /** Days among the 7 before today with something still missing, oldest first. */
+    /** Days among the 7 before today with something still missing, oldest first. A locked day can't be filled in, so it isn't one. */
     val incompleteDays: List<DayProgress>
-        get() = recentDays.filter { !it.isComplete && it.date.isBefore(SheetConfig.logicalToday()) }
+        get() = recentDays.filter { !it.isComplete && it.date.isBefore(SheetConfig.logicalToday()) && !YearLock.isReadOnly(it.date) }
 
     private var recentWindow: List<LocalDate> = emptyList()
     private var recentEntries: Map<LocalDate, DayEntry> = emptyMap()
@@ -191,9 +191,18 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** The open day can only be viewed: its year is locked. */
+    val readOnly: Boolean get() = YearLock.isReadOnly(date)
+
     fun update(change: (DayEntry) -> DayEntry) {
+        if (readOnly) return sayLocked()
         entry = change(entry)
     }
+
+    private val lockNotice = LockNotice { messageChannel.trySend(it) }
+
+    /** Says why nothing happens when a locked day is tapped. */
+    fun sayLocked() = lockNotice.say(date.year)
 
     /** The day the app took for today when it last looked, to notice when another one has begun. */
     private var today = SheetConfig.logicalToday()

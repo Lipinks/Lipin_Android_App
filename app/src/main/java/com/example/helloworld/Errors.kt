@@ -39,7 +39,7 @@ fun friendlyMessage(
         e is SheetsApiException ->
             "Google Sheets error ${e.httpCode}: $message"
         e is SheetLayoutException || e is RowMissingException || e is SignInNeededException ||
-            e is EntryChangedException ->
+            e is EntryChangedException || e is ReadOnlyException ->
             message
         e is IOException ->
             "Couldn't reach Google. Check your internet connection."

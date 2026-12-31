@@ -203,66 +203,71 @@ private fun TaskForm(
 ) {
     val row = data.row(date) ?: return
     val own = data.blockAt(row.row)
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = SCREEN_SIDE, top = 4.dp, end = SCREEN_SIDE, bottom = 88.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (error != null) item(key = "error") { ErrorBanner(error) }
+    val locked = viewModel.readOnly
+    Column(Modifier.fillMaxSize()) {
+        // Above the list, so it stays in view however far the day is scrolled.
+        if (locked) LockedBanner(date.year, LOCKED_BANNER_SPACE)
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().viewOnly(locked, viewModel::sayLocked),
+            contentPadding = PaddingValues(start = SCREEN_SIDE, top = 4.dp, end = SCREEN_SIDE, bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (error != null) item(key = "error") { ErrorBanner(error) }
 
-        val misplaced = viewModel.misplacedNoWork
-        if (misplaced.isNotEmpty()) {
-            item(key = "misplaced") { MisplacedCard(misplaced, viewModel.moving, viewModel::moveNoWork, viewModel::leaveNoWork) }
-        }
-
-        item(key = "no work") { NoWorkBox(draft.noWork, enabled = viewModel.canChangeTask, onChange = viewModel::setNoWork) }
-
-        item(key = "remarks") {
-            Section("📝", "What did you do?") {
-                AppTextField(
-                    value = draft.remarks,
-                    onValueChange = viewModel::updateRemarks,
-                    placeholder = "For example: Http server AI review",
-                    minLines = 3,
-                    modifier = Modifier.semantics { contentDescription = "Remarks" },
-                )
+            val misplaced = viewModel.misplacedNoWork
+            if (misplaced.isNotEmpty()) {
+                item(key = "misplaced") { MisplacedCard(misplaced, viewModel.moving, viewModel::moveNoWork, viewModel::leaveNoWork) }
             }
-        }
 
-        item(key = "task") {
-            Section("🗂️", "Task") {
-                if (status == DayStatus.Past && own != null) {
-                    TaskChip(name = own.task, color = own.color, selected = true, onClick = {})
-                    Note("Day ${row.count ?: "?"} of ${own.task}. The task can only be changed on your latest day; remarks can be edited here.")
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        data.tasks.filterNot { NoWork.isTask(it.task) }.forEach { block ->
-                            TaskChip(
-                                name = block.task,
-                                color = block.color,
-                                selected = !draft.noWork && !draft.creatingNew && draft.selected == block.task,
-                                enabled = !draft.noWork,
-                                onClick = { viewModel.selectTask(block.task) },
-                            )
-                        }
-                        TaskChip(
-                            name = "New task",
-                            color = null,
-                            selected = !draft.noWork && draft.creatingNew,
-                            enabled = !draft.noWork,
-                            onClick = viewModel::startNewTask,
-                        )
-                    }
-                    AnimatedVisibility(draft.creatingNew && !draft.noWork) { NewTaskFields(draft, viewModel) }
-                    PlanPreview(status, own, row, plan, data)
+            item(key = "no work") { NoWorkBox(draft.noWork, enabled = viewModel.canChangeTask, onChange = viewModel::setNoWork) }
+
+            item(key = "remarks") {
+                Section("📝", "What did you do?") {
+                    AppTextField(
+                        value = draft.remarks,
+                        onValueChange = viewModel::updateRemarks,
+                        placeholder = "For example: Http server AI review",
+                        minLines = 3,
+                        modifier = Modifier.semantics { contentDescription = "Remarks" },
+                    )
                 }
             }
-        }
 
-        item(key = "before") { DaysBefore(data, row.row) }
+            item(key = "task") {
+                Section("🗂️", "Task") {
+                    if (status == DayStatus.Past && own != null) {
+                        TaskChip(name = own.task, color = own.color, selected = true, onClick = {})
+                        Note("Day ${row.count ?: "?"} of ${own.task}. The task can only be changed on your latest day; remarks can be edited here.")
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            data.tasks.filterNot { NoWork.isTask(it.task) }.forEach { block ->
+                                TaskChip(
+                                    name = block.task,
+                                    color = block.color,
+                                    selected = !draft.noWork && !draft.creatingNew && draft.selected == block.task,
+                                    enabled = !draft.noWork,
+                                    onClick = { viewModel.selectTask(block.task) },
+                                )
+                            }
+                            TaskChip(
+                                name = "New task",
+                                color = null,
+                                selected = !draft.noWork && draft.creatingNew,
+                                enabled = !draft.noWork,
+                                onClick = viewModel::startNewTask,
+                            )
+                        }
+                        AnimatedVisibility(draft.creatingNew && !draft.noWork) { NewTaskFields(draft, viewModel) }
+                        PlanPreview(status, own, row, plan, data)
+                    }
+                }
+            }
+
+            item(key = "before") { DaysBefore(data, row.row) }
+        }
     }
 }
 

@@ -7,9 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
 
 /** Adding a new cloth's name to its dropdown in the Daily Routines tab, colours and all. */
 class ClothesListTest {
+    @get:Rule
+    val openYear = open2026()
+
 
     private fun colour(red: Double) = JSONObject().put("backgroundColorStyle", JSONObject().put("rgbColor", JSONObject().put("red", red)))
 

@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -16,6 +17,9 @@ import java.time.temporal.ChronoUnit
  * year's, in that year's columns. From 2027 the DR tab is laid out differently: see [DayLayout].
  */
 class NewYearTest {
+    @get:Rule
+    val openYear = open2026()
+
     private val dec31 = LocalDate.of(2026, 12, 31)
     private val jan1 = LocalDate.of(2027, 1, 1)
 

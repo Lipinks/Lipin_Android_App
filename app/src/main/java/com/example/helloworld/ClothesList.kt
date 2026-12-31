@@ -18,6 +18,8 @@ class ClothesList(private val api: SheetsApi, private val year: Int = SheetConfi
      * alone, and so are the cells' values.
      */
     suspend fun add(kind: GarmentKind, names: List<String>) {
+        // The lists sit on every day of the year, so a locked year's are left as they are.
+        YearLock.checkYear(year)
         val tab = "'${SheetConfig.tabName(year)}'"
         val layout = DayLayout.of(year)
         val column = layout.column(kind.field)

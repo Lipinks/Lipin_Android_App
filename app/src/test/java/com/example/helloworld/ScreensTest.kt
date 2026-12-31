@@ -187,6 +187,49 @@ abstract class ScreensTest(private val theme: String) {
 /** Daily entry and its analytics. */
 abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
 
+    /** A day of a locked year has the notice on top. The page still scrolls, but nothing on it takes a tap. */
+    @Test
+    fun aLockedDayCanBeLookedAtButNotChanged() = lockedThrough(SampleData.today.year) {
+        assertFalse("today stays open", routine.readOnly)
+        val yesterday = SampleData.today.minusDays(1)
+        routine.put("date", yesterday)
+        assertTrue(routine.readOnly)
+        open()
+        val notice = "${yesterday.year} is locked. Only today can still be changed."
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        shoot("22-day-locked")
+
+        val before = routine.entry
+        compose.onNodeWithContentDescription("Clear Wake up").performClick()
+        compose.waitForIdle()
+        assertEquals(before, routine.entry)
+        // The tap is answered with the notice in a message, which goes away again.
+        until { compose.onAllNodesWithText(notice).fetchSemanticsNodes().size == 2 }
+        until { compose.onAllNodesWithText(notice).fetchSemanticsNodes().size == 1 }
+
+        fun nightShows() = runCatching { compose.onNodeWithText("Night").assertIsDisplayed() }.isSuccess
+        assertFalse(nightShows())
+        repeat(8) { if (!nightShows()) scroll() }
+        assertTrue("the page scrolled down to Night", nightShows())
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        shoot("22-day-locked-2")
+
+        routine.update { it.withText(RoutineField.REMARKS, "Changed") }
+        assertEquals(before, routine.entry)
+        assertTrue(routine.changedFields.isEmpty())
+    }
+
+    /** The same day while its year is open: the tap that the lock stopped goes through. */
+    @Test
+    fun anOpenDayTakesTheSameTap() {
+        routine.put("date", SampleData.today.minusDays(1))
+        assertFalse(routine.readOnly)
+        open()
+        compose.onNodeWithContentDescription("Clear Wake up").performClick()
+        compose.waitForIdle()
+        assertEquals(null, routine.entry.time(RoutineField.WAKE_UP))
+    }
+
     @Test
     fun dailyEntry() {
         open()
@@ -350,6 +393,35 @@ abstract class RoutineScreens(theme: String) : ScreensTest(theme) {
 
 /** Expenses, Tasks and everything that opens over the pages. */
 abstract class OtherScreens(theme: String) : ScreensTest(theme) {
+
+    /** In a locked year an earlier day's task and expenses can be looked at, not changed. Today's still can. */
+    @Test
+    fun aLockedYearsTasksAndExpensesCanOnlyBeLookedAt() = lockedThrough(SampleData.today.year) {
+        val notice = "${SampleData.today.year} is locked. Only today can still be changed."
+        open()
+        tap("Tasks")
+        compose.waitForIdle()
+        assertFalse("today stays open", tasks.readOnly)
+        tasks.showDate(SampleData.today.minusDays(1))
+        compose.waitForIdle()
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        shoot("23-tasks-locked")
+        val remarks = tasks.draft!!.remarks
+        tasks.updateRemarks("Changed")
+        assertEquals(remarks, tasks.draft!!.remarks)
+        assertFalse(tasks.canSave)
+        assertFalse(tasks.canChangeTask)
+        assertTrue(tasks.misplacedNoWork.isEmpty())
+
+        tap("Expenses")
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText(notice).fetchSemanticsNodes().isNotEmpty())
+        shoot("23-expenses-locked")
+        expenses.startEditing(SampleData.expenses.transactions.last { it.date < SampleData.today })
+        assertEquals(null, expenses.draft)
+        expenses.startAdding()
+        assertEquals(SampleData.today, expenses.draft!!.date)
+    }
 
     @Test
     fun expenses() {

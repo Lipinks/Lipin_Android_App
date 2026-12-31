@@ -51,6 +51,7 @@ class ExpenseRepository(private val api: SheetsApi, year: Int = SheetConfig.this
 
     /** Adds [t] in the first empty row after your last entry. Returns that row number. */
     suspend fun add(t: Transaction, modes: List<String>, categories: List<String>): Int {
+        YearLock.check(t.date)
         // Look at the rows now (not when the list was loaded) so nothing gets overwritten. A row is
         // taken when anything is typed in B–K, also without a date the app can read.
         val reply = api.batchGetValues(listOf("$quotedTab!A1:L1", "$quotedTab!B:K"), *READ_OPTIONS)
@@ -72,6 +73,8 @@ class ExpenseRepository(private val api: SheetsApi, year: Int = SheetConfig.this
 
     /** Changes [original]'s row into [edited], after checking nobody changed it meanwhile. Cells that stay the same aren't written. */
     suspend fun update(original: Transaction, edited: Transaction) {
+        YearLock.check(original.date)
+        YearLock.check(edited.date)
         val row = original.row
         val reply = api.batchGetValues(listOf("$quotedTab!A1:L1", "$quotedTab!B$row:K$row"), *READ_OPTIONS)
         val ranges = reply.optJSONArray("valueRanges")
