@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
@@ -23,7 +24,13 @@ data class TrackerRow(val garment: Garment, val extras: List<Any> = emptyList())
  * The tab's rows, how many columns it has (A–J plus your own columns after them), and where among
  * a row's [TrackerRow.extras] each detail is. A detail without a column isn't in [columns].
  */
-data class TrackerSheet(val rows: List<TrackerRow>, val width: Int, val columns: Map<Detail, Int> = emptyMap())
+data class TrackerSheet(
+    val rows: List<TrackerRow>,
+    val width: Int,
+    val columns: Map<Detail, Int> = emptyMap(),
+    /** Every cell as it was read, row by row from row 2, so a write can leave alone the ones that already say the same. */
+    val cells: List<List<Any>> = emptyList(),
+)
 
 /**
  * The "Outfit Tracker" tab of the Daily Routines sheet: one row per piece of clothing, so the
@@ -53,27 +60,32 @@ class OutfitTracker(private val api: SheetsApi) {
         val header = rows.optJSONArray(0)
         checkHeaders(header)
         val width = widthOf(header)
-        return TrackerSheet(parseRows(rows, width, zone), width, detailColumns(header))
+        val cells = (1 until rows.length()).map { r ->
+            val row = rows.optJSONArray(r) ?: JSONArray()
+            (0 until row.length()).map { c -> row.opt(c)?.takeIf { it != JSONObject.NULL } ?: "" }
+        }
+        return TrackerSheet(parseRows(rows, width, zone), width, detailColumns(header), cells)
     }
 
-    /** Replaces the rows with [rows], in order, and empties any rows left over below them. */
-    suspend fun write(rows: List<TrackerRow>, width: Int, zone: ZoneId = ZoneId.systemDefault()) {
+    /**
+     * Makes the tab's rows [rows], in order, and empties any rows left over below them. [before]
+     * is [TrackerSheet.cells] from the read this write is based on: a cell that already says the
+     * same isn't sent, so a formula of yours in it stays a formula instead of becoming its result.
+     */
+    suspend fun write(rows: List<TrackerRow>, width: Int, zone: ZoneId = ZoneId.systemDefault(), before: List<List<Any>> = emptyList()) {
         val last = rows.size + 1
         val lastColumn = columnLetter(width - 1)
         if (rows.isNotEmpty()) {
             val (names, details) = cells(rows, width, zone)
-            api.batchUpdateValues(
-                JSONObject()
-                    .put("valueInputOption", "RAW")
-                    .put(
-                        "data",
-                        JSONArray()
-                            .put(JSONObject().put("range", "${quote(TAB)}!A2:B$last").put("values", names))
-                            .put(JSONObject().put("range", "${quote(TAB)}!F2:$lastColumn$last").put("values", details)),
-                    ),
-            )
+            val data = JSONArray()
+            changedOnly(names, before, firstColumn = 0)?.let { data.put(JSONObject().put("range", "${quote(TAB)}!A2:B$last").put("values", it)) }
+            changedOnly(details, before, firstColumn = FIRST_WRITTEN)?.let { data.put(JSONObject().put("range", "${quote(TAB)}!F2:$lastColumn$last").put("values", it)) }
+            if (data.length() > 0) api.batchUpdateValues(JSONObject().put("valueInputOption", "RAW").put("data", data))
         }
-        api.batchClearValues(listOf("${quote(TAB)}!A${last + 1}:B", "${quote(TAB)}!F${last + 1}:$lastColumn"))
+        // Without [before] there's no telling whether rows are left over, so they're emptied anyway.
+        if (before.isEmpty() || before.size > rows.size) {
+            api.batchClearValues(listOf("${quote(TAB)}!A${last + 1}:B", "${quote(TAB)}!F${last + 1}:$lastColumn"))
+        }
     }
 
     companion object {
@@ -82,6 +94,38 @@ class OutfitTracker(private val api: SheetsApi) {
 
         /** Column K, where your own columns start. */
         private val FIRST_EXTRA = HEADERS.size
+
+        /** Column F ("Added"), where the app's second stretch of columns starts; C–E are the sheet's formulas. */
+        private const val FIRST_WRITTEN = 5
+
+        /**
+         * [grid] (rows of cells starting at column [firstColumn]) with null in place of every cell
+         * that [before] already has: the API skips those. Null when nothing is left to write.
+         */
+        internal fun changedOnly(grid: JSONArray, before: List<List<Any>>, firstColumn: Int): JSONArray? {
+            var changed = false
+            val result = JSONArray()
+            for (r in 0 until grid.length()) {
+                val row = grid.getJSONArray(r)
+                val old = before.getOrNull(r)
+                val cells = JSONArray()
+                for (c in 0 until row.length()) {
+                    val value = row.get(c)
+                    if (old != null && same(old.getOrNull(firstColumn + c), value)) {
+                        cells.put(JSONObject.NULL)
+                    } else {
+                        cells.put(value)
+                        changed = true
+                    }
+                }
+                result.put(cells)
+            }
+            return result.takeIf { changed }
+        }
+
+        /** Numbers within a second of each other (a time comes back from the sheet a hair off), otherwise the very same value. */
+        private fun same(old: Any?, new: Any): Boolean =
+            if (old is Number && new is Number) abs(old.toDouble() - new.toDouble()) < 1e-5 else (old ?: "") == new
 
         /** Google Sheets counts days from 30 December 1899. */
         private val DAY_ZERO: LocalDate = LocalDate.of(1899, 12, 30)

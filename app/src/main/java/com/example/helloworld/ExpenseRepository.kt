@@ -7,6 +7,9 @@ import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.ResolverStyle
+import java.util.Locale
 
 /**
  * Reads, adds and edits rows of the DE 2026 tab.
@@ -29,27 +32,35 @@ class ExpenseRepository(private val api: SheetsApi) {
         checkHeaders(ranges?.optJSONObject(0)?.optJSONArray("values")?.optJSONArray(0))
 
         val rows = ranges?.optJSONObject(1)?.optJSONArray("values")
-        val transactions = (0 until (rows?.length() ?: 0)).mapNotNull { i -> parseRow(i + 2, rows?.optJSONArray(i)) }
+        val transactions = mutableListOf<Transaction>()
+        val unreadable = mutableListOf<Int>()
+        for (i in 0 until (rows?.length() ?: 0)) {
+            val cells = rows?.optJSONArray(i)
+            val entry = parseRow(i + 2, cells)
+            if (entry != null) transactions += entry else if (isUsed(cells)) unreadable += i + 2
+        }
 
         val (modes, categories) = dropdownLists()
         return ExpenseData(
             transactions = transactions,
             modes = modes.ifEmpty { transactions.map { it.mode }.filter { it.isNotBlank() }.distinct() },
             categories = categories.ifEmpty { transactions.map { it.category }.filter { it.isNotBlank() }.distinct() },
+            unreadable = unreadable,
         )
     }
 
     /** Adds [t] in the first empty row after your last entry. Returns that row number. */
     suspend fun add(t: Transaction, modes: List<String>, categories: List<String>): Int {
-        // Look at column B now (not when the list was loaded) so nothing gets overwritten.
-        val reply = api.batchGetValues(listOf("$quotedTab!A1:L1", "$quotedTab!B:B"), *READ_OPTIONS)
+        // Look at the rows now (not when the list was loaded) so nothing gets overwritten. A row is
+        // taken when anything is typed in B–K, also without a date the app can read.
+        val reply = api.batchGetValues(listOf("$quotedTab!A1:L1", "$quotedTab!B:K"), *READ_OPTIONS)
         val ranges = reply.optJSONArray("valueRanges")
         checkHeaders(ranges?.optJSONObject(0)?.optJSONArray("values")?.optJSONArray(0))
 
-        val column = ranges?.optJSONObject(1)?.optJSONArray("values")
+        val rows = ranges?.optJSONObject(1)?.optJSONArray("values")
         var lastUsedRow = 1 // the heading
-        for (i in 0 until (column?.length() ?: 0)) {
-            if (column?.optJSONArray(i)?.opt(0) is Number) lastUsedRow = i + 1
+        for (i in 1 until (rows?.length() ?: 0)) {
+            if (isUsed(rows?.optJSONArray(i))) lastUsedRow = i + 1
         }
         val row = lastUsedRow + 1
         write(row, t)
@@ -59,7 +70,7 @@ class ExpenseRepository(private val api: SheetsApi) {
         return row
     }
 
-    /** Overwrites [original]'s row with [edited], after checking nobody changed it meanwhile. */
+    /** Changes [original]'s row into [edited], after checking nobody changed it meanwhile. Cells that stay the same aren't written. */
     suspend fun update(original: Transaction, edited: Transaction) {
         val row = original.row
         val reply = api.batchGetValues(listOf("$quotedTab!A1:L1", "$quotedTab!B$row:K$row"), *READ_OPTIONS)
@@ -73,24 +84,40 @@ class ExpenseRepository(private val api: SheetsApi) {
                     "overwritten. Tap refresh and edit it again."
             )
         }
-        write(row, edited)
+        write(row, edited, before = original)
     }
 
-    private suspend fun write(row: Int, t: Transaction) {
-        val values = JSONArray()
-            .put(ChronoUnit.DAYS.between(SHEETS_DAY_ZERO, t.date))                     // B Date
-            .put(t.time?.let { (it.hour * 60 + it.minute) / MINUTES_PER_DAY } ?: "")  // C Time
-            .put(t.mode)                                                               // D Mode
-            .put(if (t.isIncome) t.amount else "")                                     // E Income
-            .put(if (t.isIncome) "" else t.amount)                                     // F Expense
-            .put(t.category)                                                           // G Catagorey
-            .put(t.family)                                                             // H Fam.
-            .put(t.remarks)                                                            // I Remarks
-            .put(t.associate)                                                          // J Associates
-            .put(t.associatedAmount ?: "")                                             // K Associated ₹
-        val data = JSONArray().put(
-            JSONObject().put("range", "$quotedTab!B$row:K$row").put("values", JSONArray().put(values))
-        )
+    /** [t]'s cells B–K, by column, as they go to the sheet. */
+    private fun cells(t: Transaction): Map<Char, Any> = linkedMapOf(
+        'B' to ChronoUnit.DAYS.between(SHEETS_DAY_ZERO, t.date),                       // Date
+        'C' to (t.time?.let { (it.hour * 60 + it.minute) / MINUTES_PER_DAY } ?: ""),  // Time
+        'D' to t.mode,                                                                 // Mode
+        'E' to (if (t.isIncome) t.amount else ""),                                     // Income
+        'F' to (if (t.isIncome) "" else t.amount),                                     // Expense
+        'G' to t.category,                                                             // Catagorey
+        'H' to t.family,                                                               // Fam.
+        'I' to t.remarks,                                                              // Remarks
+        'J' to t.associate,                                                            // Associates
+        'K' to (t.associatedAmount ?: ""),                                             // Associated ₹
+    )
+
+    /**
+     * Writes [t] into [row]: the whole of B–K for a new entry, otherwise only the cells that differ
+     * from [before]. What the app merely read stays as it is in the sheet: a formula, or a time
+     * typed as text that the app couldn't read.
+     */
+    private suspend fun write(row: Int, t: Transaction, before: Transaction? = null) {
+        val all = cells(t)
+        val data = JSONArray()
+        if (before == null) {
+            data.put(JSONObject().put("range", "$quotedTab!B$row:K$row").put("values", JSONArray().put(JSONArray(all.values))))
+        } else {
+            val old = cells(before)
+            all.filter { (column, value) -> old[column] != value }.forEach { (column, value) ->
+                data.put(JSONObject().put("range", "$quotedTab!$column$row").put("values", JSONArray().put(JSONArray().put(value))))
+            }
+        }
+        if (data.length() == 0) return
         // RAW stores exactly what we send: remarks never turn into formulas or dates.
         api.batchUpdateValues(JSONObject().put("valueInputOption", "RAW").put("data", data))
     }
@@ -186,16 +213,35 @@ class ExpenseRepository(private val api: SheetsApi) {
         }
     }
 
-    /** Cells B..K of one row → a [Transaction], or null for a row without a date. */
+    /** Whether anything is typed in a row's cells. An unticked box isn't: rows made ready ahead have those. */
+    private fun isUsed(cells: JSONArray?): Boolean =
+        cells != null && (0 until cells.length()).any { i ->
+            when (val cell = cells.opt(i)) {
+                null, JSONObject.NULL, false -> false
+                is String -> cell.isNotBlank()
+                else -> true
+            }
+        }
+
+    /** A date cell: Sheets' day number, or a date typed as text such as "31/12/2026". */
+    private fun dateOf(raw: Any?): LocalDate? = when (raw) {
+        is Number -> SHEETS_DAY_ZERO.plusDays(floor(raw.toDouble()).toLong())
+        is String -> raw.trim().takeIf { it.isNotEmpty() }?.let { text ->
+            TEXT_DATES.firstNotNullOfOrNull { runCatching { LocalDate.parse(text, it) }.getOrNull() }
+        }
+        else -> null
+    }
+
+    /** Cells B..K of one row → a [Transaction], or null for a row without a date the app can read. */
     private fun parseRow(row: Int, cells: JSONArray?): Transaction? {
         if (cells == null) return null
-        val serial = cells.opt(0) as? Number ?: return null
+        val date = dateOf(cells.opt(0)) ?: return null
         val income = number(cells.opt(3))
         val expense = number(cells.opt(4))
         val isIncome = expense == null && income != null
         return Transaction(
             row = row,
-            date = SHEETS_DAY_ZERO.plusDays(floor(serial.toDouble()).toLong()),
+            date = date,
             time = (cells.opt(1) as? Number)?.let { raw ->
                 val minutes = ((raw.toDouble() - floor(raw.toDouble())) * MINUTES_PER_DAY).roundToInt() % 1440
                 LocalTime.of(minutes / 60, minutes % 60)
@@ -231,6 +277,11 @@ class ExpenseRepository(private val api: SheetsApi) {
         )
         const val MINUTES_PER_DAY = 1440.0
         val SHEETS_DAY_ZERO: LocalDate = LocalDate.of(1899, 12, 30)
+
+        /** Only for dates typed as plain text. Day first, like the sheet's own dd/mm/yyyy. */
+        val TEXT_DATES = listOf("d/M/uuuu", "d-M-uuuu", "d.M.uuuu", "d/M/uu", "d-M-uu", "uuuu-M-d", "d MMM uuuu", "d-MMM-uuuu").map { pattern ->
+            DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern).toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT)
+        }
         val HEADERS = linkedMapOf(
             'B' to "Date", 'C' to "Time", 'D' to "Mode", 'E' to "Income", 'F' to "Expense",
             'G' to "Catagorey", 'H' to "Fam.", 'I' to "Remarks", 'J' to "Associates", 'K' to "Associated ₹",

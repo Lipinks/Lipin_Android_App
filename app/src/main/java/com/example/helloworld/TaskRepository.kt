@@ -102,14 +102,15 @@ class TaskRepository(private val api: SheetsApi) {
     }
 
     /**
-     * Moves every day whose remarks say "No work" to that task, all in one request. Returns how many
-     * days moved.
+     * Moves the days whose remarks say "No work" to that task, all in one request. Days up to
+     * [leftUntil] (an epoch day) are ones you chose to leave, so they stay. Returns how many days moved.
      */
-    suspend fun moveNoWork(): Int {
+    suspend fun moveNoWork(leftUntil: Long = Long.MIN_VALUE): Int {
         val data = load() // fresh, for the same reason as in save
-        val requests = buildNoWorkRequests(data)
+        val days = data.misplacedNoWork(leftUntil)
+        val requests = buildNoWorkRequests(data, days)
         if (requests.length() > 0) api.batchUpdate(JSONObject().put("requests", requests))
-        return data.misplacedNoWork.size
+        return days.size
     }
 
     private fun checkHeaders(header: JSONArray?) {

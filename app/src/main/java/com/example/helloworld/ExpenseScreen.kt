@@ -141,6 +141,13 @@ fun ExpensesScreen(viewModel: ExpenseViewModel, view: ExpenseView) {
     }
 }
 
+/** Says which sheet rows aren't listed because their date can't be read. */
+internal fun unreadableRows(rows: List<Int>): String {
+    val which = if (rows.size == 1) "Row ${rows.single()}" else "Rows ${rows.take(5).joinToString(", ")}${if (rows.size > 5) " and ${rows.size - 5} more" else ""}"
+    val verb = if (rows.size == 1) "has" else "have"
+    return "$which of ${ExpenseConfig.TAB_NAME} $verb no date Lipin can read, so ${if (rows.size == 1) "it isn't" else "they aren't"} listed. Fix the date in the sheet."
+}
+
 /** One month's entries, worked out once per month rather than while you scroll. */
 private class MonthEntries(data: ExpenseData, month: YearMonth) {
     private val entries = data.transactions.filter { YearMonth.from(it.date) == month }
@@ -184,6 +191,7 @@ private fun ExpenseEntries(
         item(key = "totals") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (error != null) ErrorBanner(error)
+                if (data.unreadable.isNotEmpty()) ErrorBanner(unreadableRows(data.unreadable))
                 MonthTotals(monthName, entries.income, entries.expense, entries.family)
             }
         }

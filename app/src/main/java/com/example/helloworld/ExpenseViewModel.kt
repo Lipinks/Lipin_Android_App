@@ -151,7 +151,15 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
                 messageChannel.send(
                     if (original == null) "Added ${formatMoney(entry.amount)} · ${entry.category} ✓" else "Entry updated ✓"
                 )
-                state = ExpenseState.Ready(repo.load())
+                // It's in the sheet now, so a failure from here on isn't "not saved".
+                try {
+                    state = ExpenseState.Ready(repo.load())
+                    error = null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = "$SAVED_NOT_REFRESHED ${describe(e)}"
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

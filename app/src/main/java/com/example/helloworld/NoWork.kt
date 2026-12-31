@@ -17,6 +17,9 @@ object NoWork {
     fun isMentionedIn(remarks: String): Boolean = MENTION.containsMatchIn(remarks)
 }
 
+/** The [misplacedNoWork] days after [leftUntil] (an epoch day): the ones you haven't chosen to leave where they are. */
+fun TaskData.misplacedNoWork(leftUntil: Long): List<TaskRow> = misplacedNoWork.filter { it.date.toEpochDay() > leftUntil }
+
 /** Days whose remarks say "No work" but that belong to another task, oldest first. */
 val TaskData.misplacedNoWork: List<TaskRow>
     get() = blocks.filterNot { NoWork.isTask(it.task) }
@@ -29,14 +32,14 @@ fun TaskData.noWorkChoice(): TaskChoice =
     tasks.firstOrNull { NoWork.isTask(it.task) }?.let { TaskChoice.Existing(it.task) } ?: TaskChoice.New(NoWork.TASK, NoWork.COLOR)
 
 /**
- * The single batchUpdate that moves every [misplacedNoWork] day to the task "No work". The merged
+ * The single batchUpdate that moves [days] (every [misplacedNoWork] day, unless told otherwise) to the task "No work". The merged
  * Task cells around those days are split, days in a row share one cell, and their Remarks and
  * "Is worth it?" cells turn the task's colour. The other tasks' day counts drop by the days they
  * lost. Remarks and everything else stay as they are. Empty when there's nothing to move.
  */
-internal fun buildNoWorkRequests(data: TaskData): JSONArray {
+internal fun buildNoWorkRequests(data: TaskData, days: List<TaskRow> = data.misplacedNoWork): JSONArray {
     val requests = JSONArray()
-    val moving = data.misplacedNoWork.map { it.row }.toSet()
+    val moving = days.map { it.row }.toSet()
     if (moving.isEmpty()) return requests
     val sheetId = data.sheetId
     val known = data.tasks.firstOrNull { NoWork.isTask(it.task) }

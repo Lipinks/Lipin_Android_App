@@ -263,7 +263,10 @@ fun CalendarDialog(
     days: ClosedRange<LocalDate> = SheetConfig.FIRST_DAY..SheetConfig.LAST_DAY,
 ) {
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = current.toUtcMillis(),
+        // A date outside the calendar, like an old purchase typed in the sheet, can't be shown as
+        // picked: the picker refuses it. It opens on the nearest month with nothing picked.
+        initialSelectedDateMillis = current.takeIf { it in days }?.toUtcMillis(),
+        initialDisplayedMonthMillis = current.coerceIn(days).toUtcMillis(),
         yearRange = days.start.year..days.endInclusive.year,
         selectableDates = object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis.toUtcDate() in days

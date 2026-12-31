@@ -134,6 +134,36 @@ class OutfitTrackerTest {
         assertEquals(listOf("p1", "n1", "n2"), OutfitSync.rowsToWrite(merged.garments, sheetRows, merged.keep).map { it.garment.id })
     }
 
+    /** A cell the app only read may hold a formula of yours; sending its value back would replace the formula. */
+    @Test
+    fun cellsThatAlreadySayTheSameArentWritten() {
+        val before = listOf(
+            listOf<Any>("Shirt", "Green - HS", 3, "Never", "Open", 46355.5, "s1", "d1", "s1.webp", "Shirt - Green - HS.webp", "Radian", 80),
+            listOf<Any>("Pant", "Black - Gman"),
+        )
+        val names = JSONArray().put(JSONArray().put("Shirt").put("Green Design - HS")).put(JSONArray().put("Pant").put("Black - Gman"))
+        assertEquals("""[[null,"Green Design - HS"],[null,null]]""", OutfitTracker.changedOnly(names, before, firstColumn = 0).toString())
+
+        // The time comes back from the sheet a hair off, a number of yours (80, from a formula) exactly.
+        val details = JSONArray().put(JSONArray().put(46355.5000001).put("s1").put("d1").put("s1.webp").put("Shirt - Green - HS.webp").put("Radian").put(80))
+        assertNull(OutfitTracker.changedOnly(details, before, firstColumn = 5))
+        assertEquals("""[[null,null,null,null,null,"Lucido",null]]""", OutfitTracker.changedOnly(JSONArray().put(JSONArray(listOf<Any>(46355.5, "s1", "d1", "s1.webp", "Shirt - Green - HS.webp", "Lucido", 80))), before, 5).toString())
+
+        // A row below what the tab had is written whole, and so is everything without a read to compare with.
+        val new = JSONArray().put(JSONArray().put("Shirt").put("Green - HS")).put(JSONArray().put("Pant").put("Black - Gman")).put(JSONArray().put("Shorts").put(""))
+        assertEquals("""[[null,null],[null,null],["Shorts",""]]""", OutfitTracker.changedOnly(new, before, 0).toString())
+        assertEquals(names.toString(), OutfitTracker.changedOnly(names, emptyList(), 0).toString())
+    }
+
+    /** A photo's file name can come from the sheet. */
+    @Test
+    fun aPhotoNameCantPointOutsideThePhotosFolder() {
+        assertEquals("s1.webp", OutfitStore.safeName("s1.webp"))
+        assertEquals("lipin_settings.xml", OutfitStore.safeName("../../shared_prefs/lipin_settings.xml"))
+        assertEquals("x.webp", OutfitStore.safeName("..\\x.webp"))
+        listOf("", ".", "..", "photos/", "../..").forEach { assertEquals(it, "_", OutfitStore.safeName(it)) }
+    }
+
     @Test
     fun theSheetIsOnlyRewrittenWhenARowChanged() {
         val rows = listOf(TrackerRow(shirt, shirtDetails), TrackerRow(pant, pantDetails))

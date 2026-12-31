@@ -47,7 +47,8 @@ class OutfitStore(private val context: Context) {
         }
     }
 
-    fun photoFile(name: String): File = File(photos, name)
+    /** A photo's file. [name] can come from the sheet, so only its last part counts: nothing outside the photos folder. */
+    fun photoFile(name: String): File = File(photos, safeName(name))
 
     /** Copies a picked photo into the app, shrunk. Returns its new file name. */
     suspend fun importPhoto(uri: Uri): String = withContext(Dispatchers.IO) {
@@ -96,8 +97,12 @@ class OutfitStore(private val context: Context) {
             ?: throw IOException("Couldn't read that photo.")
     }
 
-    private companion object {
-        const val MAX_SIDE = 1200
+    companion object {
+        private const val MAX_SIDE = 1200
+
+        /** [name] without any folders in it, so "../../settings.xml" is just "settings.xml". */
+        fun safeName(name: String): String =
+            name.substringAfterLast('/').substringAfterLast('\\').takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "_"
     }
 }
 

@@ -37,6 +37,8 @@ data class ExpenseData(
     val transactions: List<Transaction>,
     val modes: List<String>,
     val categories: List<String>,
+    /** Sheet rows with something typed in them but no date the app can read. They aren't in [transactions]. */
+    val unreadable: List<Int> = emptyList(),
 )
 
 /** The row was changed in the sheet after the app loaded it, so the app won't overwrite it. */

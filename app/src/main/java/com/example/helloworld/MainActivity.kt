@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,10 +23,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 
 /**
  * The app's single screen. It asks for your fingerprint when the app opens, and again when
@@ -37,9 +41,21 @@ class MainActivity : FragmentActivity() {
     /** Fingerprint unlock is on (the switch in Others). */
     private var lockEnabled by mutableStateOf(true)
 
-    private var unlocked by mutableStateOf(false)
-    /** The app content is only created after the first unlock, so nothing loads behind the lock. */
-    private var everUnlocked by mutableStateOf(false)
+    private var unlockedNow by mutableStateOf(false)
+
+    /**
+     * Kept while the app is running, so turning the phone doesn't lock it. It isn't in the saved
+     * state on purpose: Android hands that back after it has closed the app in the background,
+     * however long ago, and the app would open without asking.
+     */
+    private val kept by lazy { ViewModelProvider(this)[LockState::class.java] }
+
+    private var unlocked: Boolean
+        get() = unlockedNow
+        set(value) {
+            unlockedNow = value
+            kept.unlocked = value
+        }
     private var lockMessage by mutableStateOf<String?>(null)
     /** True when the phone has no fingerprint or screen lock, so the app can't be locked. */
     private var canSkip by mutableStateOf(false)
@@ -71,9 +87,9 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         lockEnabled = AppSettings.isLockEnabled(this)
         // Stays unlocked on rotation, and always when the lock is off.
-        unlocked = !lockEnabled || savedInstanceState?.getBoolean(KEY_UNLOCKED) == true
-        everUnlocked = unlocked
+        unlocked = !lockEnabled || kept.unlocked
         promptOnResume = !unlocked
+        hideFromRecents(lockEnabled)
 
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -85,7 +101,6 @@ class MainActivity : FragmentActivity() {
                 } else {
                     lockMessage = null
                     unlocked = true
-                    everUnlocked = true
                 }
             }
 
@@ -107,28 +122,25 @@ class MainActivity : FragmentActivity() {
         setContent {
             RoutineTheme {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    if (everUnlocked) {
-                        CompositionLocalProvider(LocalAppLock provides lockSettings) { RoutineApp() }
+                    // The pages are only there while it's unlocked, so nothing loads behind the lock and
+                    // a dialog left open can't stay on top of it. The page you were on is kept for later.
+                    val pages = rememberSaveableStateHolder()
+                    if (unlocked) {
+                        pages.SaveableStateProvider("pages") {
+                            CompositionLocalProvider(LocalAppLock provides lockSettings) { RoutineApp() }
+                        }
                     }
                     AnimatedVisibility(!unlocked, enter = EnterTransition.None, exit = fadeOut()) {
                         LockScreen(
                             message = lockMessage,
                             canSkip = canSkip,
                             onUnlock = ::authenticate,
-                            onSkip = {
-                                unlocked = true
-                                everUnlocked = true
-                            },
+                            onSkip = { unlocked = true },
                         )
                     }
                 }
             }
         }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_UNLOCKED, unlocked)
     }
 
     override fun onStop() {
@@ -191,6 +203,18 @@ class MainActivity : FragmentActivity() {
     private fun saveLockEnabled(enabled: Boolean) {
         AppSettings.setLockEnabled(this, enabled)
         lockEnabled = enabled
+        hideFromRecents(enabled)
+    }
+
+    /** With the lock on, Android's Recents screen shows no picture of the last page. Screenshots still work on Android 13 and later. */
+    private fun hideFromRecents(hide: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!hide)
+        } else if (hide) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     private fun finishConfirm(message: String?) {
@@ -230,7 +254,11 @@ class MainActivity : FragmentActivity() {
     private enum class Ask { UNLOCK, TURN_OFF }
 
     private companion object {
-        const val KEY_UNLOCKED = "unlocked"
         const val RELOCK_AFTER_MS = 60_000L
     }
+}
+
+/** Whether the lock is open, for as long as the app keeps running. */
+class LockState : ViewModel() {
+    var unlocked = false
 }

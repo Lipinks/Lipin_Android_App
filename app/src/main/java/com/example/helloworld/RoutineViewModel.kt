@@ -195,6 +195,22 @@ class RoutineViewModel(application: Application) : AndroidViewModel(application)
         entry = change(entry)
     }
 
+    /** The day the app took for today when it last looked, to notice when another one has begun. */
+    private var today = SheetConfig.logicalToday()
+
+    /**
+     * You're back in the app. The day on screen is checked against the sheet again, since a time
+     * may have come from the widget meanwhile. If you left it on today and a new day has begun, the
+     * new day opens, unless there are unsaved changes: those keep the day where it is.
+     */
+    fun onAppResumed() {
+        if (auth != AuthState.SignedIn || saving || loadJob?.isActive == true) return
+        val now = SheetConfig.logicalToday()
+        val wasOnToday = date == today
+        today = now
+        if (wasOnToday && date != now && changedFields.isEmpty()) openDate(now) else loadDay()
+    }
+
     fun showPreviousDay() = openDate(date.minusDays(1))
     fun showNextDay() = openDate(date.plusDays(1))
     fun showDate(newDate: LocalDate) = openDate(newDate)

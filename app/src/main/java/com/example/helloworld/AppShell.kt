@@ -245,9 +245,12 @@ private fun SignedInApp(dayViewModel: RoutineViewModel) {
         loadedModule = page.module
     }
 
-    // Coming back to Lipin, maybe from allowing Usage access, shows the latest screen time.
+    // Coming back to Lipin, maybe from allowing Usage access, shows the latest screen time, and the
+    // day as the sheet has it now: the widget may have saved a time, or a new day may have begun.
     LifecycleResumeEffect(screenTime) {
         screenTime.load()
+        dayViewModel.onAppResumed()
+        taskViewModel.onAppResumed()
         onPauseOrDispose {}
     }
 

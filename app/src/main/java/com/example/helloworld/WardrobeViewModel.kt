@@ -319,26 +319,34 @@ class WardrobeViewModel(application: Application) : AndroidViewModel(application
             val tracker = OutfitTracker(api)
 
             // 1. What changed in the sheet: names, kinds and details.
-            val sheet = tracker.read()
+            var sheet = tracker.read()
             var keep = emptyList<TrackerRow>()
             var toDownload = emptyList<Garment>()
-            change { current ->
-                val merged = OutfitSync.merge(current, sheet.rows, synced, pendingDeletes, syncedDetails, sheet.columns.keys)
+            val deleted = pendingDeletes
+            suspend fun takeIn() = change { current ->
+                val merged = OutfitSync.merge(current, sheet.rows, synced, deleted, syncedDetails, sheet.columns.keys)
                 keep = merged.keep
                 toDownload = merged.toDownload
                 merged.garments
             }
+            takeIn()
 
             // Only call Drive when there's something to do (always on the first sync, which also
             // bins the old JSON list). If Drive fails, the sheet still gets the list.
             val driveWork = synced.isEmpty() || pendingDeletes.isNotEmpty() || toDownload.isNotEmpty() ||
                 garments.orEmpty().any { it.photo.isNotEmpty() && (it.driveId == null || it.driveName != WardrobeBackup.driveName(it)) }
             val driveFailed = if (driveToken != null && driveWork) backUpPhotos(driveToken, toDownload) else null
+            // Photos can take minutes. What changed in the tab meanwhile is taken in again, so the
+            // write below is based on the tab as it is now, not as it was before the upload.
+            if (driveToken != null && driveWork) {
+                sheet = tracker.read()
+                takeIn()
+            }
 
             // 2. The list, back to the sheet. Rows from another phone that aren't here yet, and rows
             // you typed yourself, stay.
             val list = OutfitSync.rowsToWrite(garments.orEmpty(), sheet.rows, keep, sheet.columns)
-            if (OutfitSync.rowsDiffer(list, sheet.rows)) tracker.write(list, sheet.width)
+            if (OutfitSync.rowsDiffer(list, sheet.rows)) tracker.write(list, sheet.width, before = sheet.cells)
             val rows = list.filter { it.hasId }.map { it.garment }
             synced = rows.associate { it.id to OutfitSync.key(it) }
             syncedDetails = rows.associate { g -> g.id to g.details.filterKeys { it in sheet.columns } }

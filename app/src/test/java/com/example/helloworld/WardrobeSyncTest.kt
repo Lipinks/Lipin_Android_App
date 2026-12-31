@@ -80,7 +80,10 @@ class WardrobeSyncTest {
             val rows = cells.getJSONArray("values")
             (0 until rows.length()).forEach { r ->
                 while (tracker.size <= r + 1) tracker += MutableList<Any>(headings.size) { "" }
-                (0 until rows.getJSONArray(r).length()).forEach { c -> tracker[r + 1][start + c] = rows.getJSONArray(r).get(c) }
+                // A null cell means "leave it as it is".
+                (0 until rows.getJSONArray(r).length()).forEach { c ->
+                    rows.getJSONArray(r).opt(c)?.takeIf { it != JSONObject.NULL }?.let { tracker[r + 1][start + c] = it }
+                }
             }
         }
 

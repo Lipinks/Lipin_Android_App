@@ -88,14 +88,14 @@ fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
                     onPickDate = { pickingDate = true },
                     onPrevious = { guarded(viewModel::showPreviousDay) },
                     onNext = { guarded(viewModel::showNextDay) },
-                    onRefresh = { guarded(viewModel::reload) },
+                    onRefresh = { guarded { viewModel.reload(discard = true) } },
                     prefix = "Tasks · ",
                 ) { Spacer(Modifier.height(4.dp)) }
             } else {
                 PageHeader(
                     title = "Task analytics",
                     actions = {
-                        RefreshButton(viewModel.refreshing && loaded, onRefresh = { guarded(viewModel::reload) }, enabled = !busy)
+                        RefreshButton(viewModel.refreshing && loaded, onRefresh = { guarded { viewModel.reload(discard = true) } }, enabled = !busy)
                         OthersButton()
                     },
                 ) {
@@ -120,7 +120,7 @@ fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
                 title = "Couldn't load tasks",
                 body = state.message,
                 actionLabel = "Try again",
-                onAction = viewModel::reload,
+                onAction = { viewModel.reload() },
             )
             is TaskState.Ready -> if (view == TaskView.ANALYTICS) {
                 TaskAnalytics(data = state.data, month = viewModel.analyticsMonth)
@@ -131,7 +131,7 @@ fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
                     body = "The row for ${date.format(LONG_DAY)} ${date.year} is not present in the " +
                         "'${TaskConfig.TAB_NAME}' tab of your sheet.",
                     actionLabel = "Check again",
-                    onAction = viewModel::reload,
+                    onAction = { viewModel.reload() },
                 )
                 is DayStatus.Blocked -> MessageCard(
                     emoji = "⏮️",
@@ -147,7 +147,7 @@ fun TasksScreen(viewModel: TaskViewModel, view: TaskView) {
                     body = "This day is empty, but later days already have tasks. Setting it here would " +
                         "upset their merges and day counts, so please fill it in the sheet itself.",
                     actionLabel = "Check again",
-                    onAction = viewModel::reload,
+                    onAction = { viewModel.reload() },
                 )
                 else -> {
                     val draft = viewModel.draft

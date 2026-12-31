@@ -46,5 +46,8 @@ fun friendlyMessage(
     }
 }
 
+/** Said when a change reached the sheet but reading it back failed. What went wrong follows it. */
+const val SAVED_NOT_REFRESHED = "It's saved in your sheet, but this page couldn't be refreshed. Tap refresh."
+
 /** Google wants you to sign in again before the app can use the sheet. */
 class SignInNeededException : Exception("Google needs you to sign in again. Open the Daily entry tab.")

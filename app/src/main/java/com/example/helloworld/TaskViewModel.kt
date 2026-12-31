@@ -122,15 +122,20 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-    fun reload() {
+    /**
+     * Reads the tab again. The form is filled from it afresh, unless it holds something you typed
+     * and [discard] is off: an untouched form must not keep older text than the sheet now has.
+     */
+    fun reload(discard: Boolean = false) {
         if (loadJob?.isActive == true) return
         refreshing = true
+        val edited = isDirty && !discard
         loadJob = viewModelScope.launch {
             try {
                 val fresh = repository().load()
                 state = TaskState.Ready(fresh)
                 error = null
-                if (draft?.date != date) resetDraft(fresh)
+                if (draft?.date != date || !edited) resetDraft(fresh)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -144,6 +149,16 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     fun showDate(newDate: LocalDate) {
         date = SheetConfig.clamp(newDate)
         data?.let(::resetDraft)
+    }
+
+    private var today = SheetConfig.logicalToday()
+
+    /** You're back in the app: a form left on today, untouched, moves on to the new day once one has begun. */
+    fun onAppResumed() {
+        val now = SheetConfig.logicalToday()
+        val wasOnToday = date == today
+        today = now
+        if (wasOnToday && date != now && !isDirty && state is TaskState.Ready) showDate(now)
     }
 
     fun showPreviousDay() = showDate(date.minusDays(1))
@@ -198,9 +213,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                         null -> "Remarks saved ✓"
                     }
                 )
-                val fresh = repo.load()
-                state = TaskState.Ready(fresh)
-                if (date == forDate) resetDraft(fresh)
+                showAfterSaving(repo) { fresh -> if (date == forDate) resetDraft(fresh) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -211,9 +224,26 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Reads the tab again after a change that's already in the sheet. If that read fails the change
+     * still stands, so it's never reported as "not saved": the page says it couldn't refresh.
+     */
+    private suspend fun showAfterSaving(repo: TaskRepository, then: (TaskData) -> Unit) {
+        try {
+            val fresh = repo.load()
+            state = TaskState.Ready(fresh)
+            error = null
+            then(fresh)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = "$SAVED_NOT_REFRESHED ${describe(e)}"
+        }
+    }
+
     /** Days that say "No work" but are under another task, unless you chose to leave them. */
     val misplacedNoWork: List<TaskRow>
-        get() = data?.misplacedNoWork.orEmpty().filter { it.date.toEpochDay() > leftUntil }
+        get() = data?.misplacedNoWork(leftUntil).orEmpty()
 
     /** Moves those days to the task "No work" in the sheet, and puts the day counts right. */
     fun moveNoWork() {
@@ -222,12 +252,10 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val repo = repository()
-                val moved = repo.moveNoWork()
+                val moved = repo.moveNoWork(leftUntil)
                 messageChannel.send(if (moved == 1) "1 day moved to No work ✓" else "$moved days moved to No work ✓")
                 val edited = isDirty
-                val fresh = repo.load()
-                state = TaskState.Ready(fresh)
-                if (!edited) resetDraft(fresh)
+                showAfterSaving(repo) { fresh -> if (!edited) resetDraft(fresh) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

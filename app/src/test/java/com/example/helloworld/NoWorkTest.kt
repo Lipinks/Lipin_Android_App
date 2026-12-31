@@ -112,6 +112,27 @@ class NoWorkTest {
         assertTrue(after.blocks.filter { it.task != "No work" }.all { it.color == fill })
     }
 
+    /** "Leave" is remembered as a day: nothing up to it is moved later, when another day turns up. */
+    @Test
+    fun daysYouChoseToLeaveStayWhereTheyAre() {
+        val before = data()
+        val left = before.row(296)!!.date.toEpochDay()
+        val days = before.misplacedNoWork(left)
+        assertEquals(noWorkRows.filter { it > 296 }, days.map { it.row })
+
+        val requests = buildNoWorkRequests(before, days)
+        val firstRows = (0 until requests.length()).map { i ->
+            val request = requests.getJSONObject(i)
+            request.getJSONObject(request.keys().next()).getJSONObject("range").getInt("startRowIndex") + 1
+        }
+        // Row 306 is the first to move, in the block that starts at row 305.
+        assertEquals(305, firstRows.min())
+        val after = apply(before, requests)
+        for (row in 2..361) assertEquals("row $row", if (row in noWorkRows && row > 296) "No work" else before.blockAt(row)!!.task, after.blockAt(row)!!.task)
+        for (row in 2..304) assertEquals("row $row", before.row(row)!!.count, after.row(row)!!.count)
+        assertEquals(emptyList<TaskRow>(), before.misplacedNoWork(before.row(361)!!.date.toEpochDay()))
+    }
+
     @Test
     fun everyTaskCountsItsOwnDays() {
         val before = data()

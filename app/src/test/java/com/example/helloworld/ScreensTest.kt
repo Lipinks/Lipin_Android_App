@@ -62,6 +62,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalTime
 
 /** Fingerprint unlock, turned on. */
@@ -112,6 +113,7 @@ abstract class ScreensTest(private val theme: String) {
         val models = ViewModelProvider(compose.activity, ViewModelProvider.AndroidViewModelFactory(compose.activity.application))
         routine = models[RoutineViewModel::class.java].apply {
             set("started", true)
+            holdLoading("loadJob") // coming back to the app would read the sheet again
             put("auth", AuthState.SignedIn)
             put("date", SampleData.today)
             put("entry", SampleData.workday)
@@ -664,6 +666,29 @@ abstract class OtherScreens(theme: String) : ScreensTest(theme) {
         routine.put("date", SampleData.today.minusDays(1))
         compose.waitForIdle()
         compose.onNode(location).assertDoesNotExist()
+    }
+
+    /** A purchase date typed in the sheet from before the calendar begins used to close the app. */
+    @Test
+    fun aDateOutsideTheCalendarOpensItWithNothingPicked() {
+        var picked: LocalDate? = null
+        var closed = false
+        compose.setContent {
+            RoutineTheme {
+                CalendarDialog(
+                    current = LocalDate.of(2009, 8, 14),
+                    onDismiss = { closed = true },
+                    onPick = { picked = it },
+                    confirmLabel = "OK",
+                    days = LocalDate.of(2010, 1, 1)..LocalDate.of(2026, 12, 31),
+                )
+            }
+        }
+        compose.waitForIdle()
+        tap("OK")
+        compose.waitForIdle()
+        assertTrue(closed)
+        assertEquals(null, picked)
     }
 
     @Test
