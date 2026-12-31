@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android's backup leaves out, on Android 11 and older. Newer phones read data_extraction_rules.xml: keep the two the same. -->
+<full-backup-content>
+    <!-- The family group's invite link (AppSettings.PRIVATE_FILE): anyone with it can join. -->
+    <exclude domain="sharedpref" path="lipin_private.xml" />
+</full-backup-content>

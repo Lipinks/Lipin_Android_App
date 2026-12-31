@@ -3,6 +3,7 @@ package com.example.helloworld
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import org.junit.Assert.assertEquals
@@ -12,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.xmlpull.v1.XmlPullParser
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -120,6 +122,101 @@ class FamilyGroupTest {
             assertEquals("Reached", shadowOf(app).nextStartedActivity.getStringExtra(Intent.EXTRA_TEXT))
             assertNull(copied()) // what you had copied is left alone
         }
+    }
+
+    /** Lipin can't see whether the link opened the group, so a second try is taken to mean it didn't. */
+    @Test
+    fun tellingThemAgainSoonAfterGoesToTheSharePage() {
+        fun opened() = shadowOf(app).nextStartedActivity
+        installLinks()
+        installSharing()
+        AppSettings.setFamilyGroupLink(app, link)
+        val first = 1_800_000_000_000L
+        val soon = FamilyGroup.SECOND_TRY_MS
+        assertTrue(tellFamilyGroup(app, "Reached", first))
+        assertEquals(link, opened().dataString)
+        listOf(first + soon.first, first + 60_000, first + soon.last).forEach { again ->
+            assertTrue(tellFamilyGroup(app, "Reached again", again))
+            assertEquals("Reached again", opened().getStringExtra(Intent.EXTRA_TEXT))
+            assertNull(opened())
+            assertEquals("Reached", copied()) // the share page has the message itself
+        }
+        // Sharing your location has nothing to send, so it always opens the group.
+        assertTrue(openFamilyGroup(app))
+        assertEquals(link, opened().dataString)
+
+        // Later the link is tried again, and so is another link at once.
+        val later = first + soon.last + 1
+        assertTrue(tellFamilyGroup(app, "Reached", later))
+        assertEquals(link, opened().dataString)
+        AppSettings.setFamilyGroupLink(app, "https://aratt.ai/join/New")
+        assertTrue(tellFamilyGroup(app, "Reached", later + 60_000))
+        assertEquals("https://aratt.ai/join/New", opened().dataString)
+        // A double tap opens the group twice, and a clock that was set back isn't "soon after".
+        listOf(later + 60_000 + soon.first - 1, first).forEach { at ->
+            assertTrue(tellFamilyGroup(app, "Reached", at))
+            assertEquals("https://aratt.ai/join/New", opened().dataString)
+        }
+    }
+
+    /** A link that won't open leaves no mark, so the next try isn't mistaken for a second one. */
+    @Test
+    fun onlyAnOpenedLinkCountsAsTheFirstTry() {
+        installSharing()
+        AppSettings.setFamilyGroupLink(app, link)
+        assertTrue(tellFamilyGroup(app, "Reached", 1_800_000_000_000L))
+        assertEquals("Reached", shadowOf(app).nextStartedActivity.getStringExtra(Intent.EXTRA_TEXT))
+        installLinks()
+        assertTrue(tellFamilyGroup(app, "Reached", 1_800_000_060_000L))
+        assertEquals(link, shadowOf(app).nextStartedActivity.dataString)
+    }
+
+    /** Every exclude in a rule file, as "section domain path". */
+    private fun leftOut(rules: Int): Set<String> {
+        val parser = app.resources.getXml(rules)
+        val found = mutableSetOf<String>()
+        var section = ""
+        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            if (parser.eventType != XmlPullParser.START_TAG) continue
+            if (parser.name == "exclude") found += "$section ${parser.getAttributeValue(null, "domain")} ${parser.getAttributeValue(null, "path")}"
+            else section = parser.name
+        }
+        return found
+    }
+
+    private fun backedUp() = app.getSharedPreferences("lipin_settings", Context.MODE_PRIVATE)
+    private fun notBackedUp() = app.getSharedPreferences(AppSettings.PRIVATE_FILE, Context.MODE_PRIVATE)
+
+    /** Anyone with the link can join, so it's in a file that backups and a move to a new phone leave out. */
+    @Test
+    fun theLinkStaysOutOfBackups() {
+        val file = "sharedpref ${AppSettings.PRIVATE_FILE}.xml"
+        assertEquals(setOf("full-backup-content $file"), leftOut(R.xml.backup_rules))
+        assertEquals(setOf("cloud-backup $file", "device-transfer $file"), leftOut(R.xml.data_extraction_rules))
+
+        AppSettings.setFamilyGroupLink(app, link)
+        AppSettings.setFamilyMessage(app, "Reached")
+        assertEquals(link, AppSettings.familyGroupLink(app))
+        assertEquals(mapOf("family_group_link" to link), notBackedUp().all)
+        assertEquals(mapOf("family_message" to "Reached"), backedUp().all)
+    }
+
+    /** It was among the backed-up settings at first. Whatever is read first after the update moves it. */
+    @Test
+    fun aLinkSavedBeforeMovesOutOfTheBackedUpSettings() {
+        val readFirst = listOf<() -> Unit>({ AppSettings.isLockEnabled(app) }, { AppSettings.familyGroupLink(app) }, { AppSettings.setFamilyGroupLink(app, link) })
+        readFirst.forEach { read ->
+            notBackedUp().edit().clear().commit()
+            backedUp().edit().clear().putString("family_group_link", link).putBoolean("fingerprint_unlock", false).commit()
+            read()
+            assertEquals(mapOf("fingerprint_unlock" to false), backedUp().all)
+            assertEquals(link, AppSettings.familyGroupLink(app))
+            assertFalse(AppSettings.isLockEnabled(app))
+        }
+        // If the move was cut short after the link was stored, a newer link isn't overwritten by the old one.
+        backedUp().edit().putString("family_group_link", "https://aratt.ai/join/Old").commit()
+        assertEquals(link, AppSettings.familyGroupLink(app))
+        assertFalse(backedUp().contains("family_group_link"))
     }
 
     @Test

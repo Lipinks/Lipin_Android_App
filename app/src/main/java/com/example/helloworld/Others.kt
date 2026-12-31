@@ -160,8 +160,8 @@ private fun FamilyCard() {
             Text("That isn't an Arattai link.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         Note(
-            "📍 and Tell family open this group. Your message is copied, ready to paste there. " +
-                "Without a link you pick the group yourself."
+            "📍 and Tell family open this group. Your message is copied to paste there. " +
+                "If it doesn't open, tap Tell family again to pick the group."
         )
     }
 }
