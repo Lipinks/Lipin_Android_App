@@ -16,6 +16,7 @@ class RowShortcutTest {
     /** A small DR 2026 tab: the headings, then one row per date with its wake-up time. */
     private class FakeSheet(var rows: List<Pair<LocalDate, LocalTime>>) {
         var requests = 0
+        private val layout = DayLayout.of(2026)
 
         val api = SheetsApi("token", "sheet") { _, url, query, _ ->
             requests++
@@ -34,8 +35,8 @@ class RowShortcutTest {
         )
 
         private fun headings(): List<String> {
-            val last = RoutineField.entries.maxOf { it.columnIndex }
-            return (0..last).map { i -> RoutineField.entries.firstOrNull { it.columnIndex == i }?.header ?: "Date" }
+            val last = layout.fields.maxOf(layout::columnIndex)
+            return (0..last).map { i -> layout.fields.firstOrNull { layout.columnIndex(it) == i }?.header ?: "Date" }
         }
 
         private fun cells(ranges: List<String>): JSONObject {
@@ -48,7 +49,7 @@ class RowShortcutTest {
                     headings().indices.map { i ->
                         when (i) {
                             0 -> number(serial(date).toDouble())
-                            RoutineField.WAKE_UP.columnIndex -> number(wakeUp.toSecondOfDay() / 86_400.0)
+                            layout.columnIndex(RoutineField.WAKE_UP) -> number(wakeUp.toSecondOfDay() / 86_400.0)
                             else -> JSONObject()
                         }
                     }

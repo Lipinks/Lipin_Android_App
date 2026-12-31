@@ -14,8 +14,12 @@ class SheetColumnsTest {
         "Sleep Hrs", "Remarks (if any)", "Movies\\Series", "LNS", "Top Apps",
     )
 
-    /** DR 2027: one Hobbies column where 🚲, 🚲 km and Book were, and the rest two columns to the left. */
-    private val headings2027 = headings2026.take(4) + "Hobbies" + headings2026.drop(7)
+    /** DR 2027: no Programme or Focus Sessions, Sleep beside Sleep Hrs, and one Hobbies column after them. */
+    private val headings2027 = listOf(
+        "Date", "Day", "Wake Up", "Office in", "Transport", "Lunch from", "Lunch to", "Lunch Hrs", "Game", "Snacks from",
+        "Snacks to", "Snack Hrs", "Office out", "Transport", "Hrs worked", "Actual W.Hrs", "Sleep", "Sleep Hrs", "Hobbies",
+        "Shirt", "Pant", "T-Shirt", "Shorts", "Remarks (if any)", "Movies\\Series", "LNS", "Top Apps",
+    )
 
     private fun letter(index: Int) = OutfitTracker.columnLetter(index)
 
@@ -39,16 +43,16 @@ class SheetColumnsTest {
 
     @Test
     fun from2027OneHobbiesColumnTakesTheirPlace() {
-        assertEquals(29, headings2027.size)
+        assertEquals(27, headings2027.size)
         for (year in listOf(2027, 2030)) {
             everyFieldIsUnderItsHeading(year, headings2027)
             val layout = DayLayout.of(year)
             assertTrue(layout.has(RoutineField.HOBBIES) && layout.hasHobbies)
             assertFalse(layout.has(RoutineField.CYCLING) || layout.has(RoutineField.BOOK))
             assertEquals(
-                listOf("D", "E", "F", "G", "U", "Z", "AA", "AB", "AC"),
+                listOf("C", "D", "Q", "S", "T", "X", "Y", "Z", "AA"),
                 listOf(
-                    RoutineField.WAKE_UP, RoutineField.HOBBIES, RoutineField.SLEEP, RoutineField.OFFICE_IN, RoutineField.SHIRT,
+                    RoutineField.WAKE_UP, RoutineField.OFFICE_IN, RoutineField.SLEEP, RoutineField.HOBBIES, RoutineField.SHIRT,
                     RoutineField.REMARKS, RoutineField.MOVIES, RoutineField.LNS,
                 ).map(layout::column) + layout.topAppsColumn,
             )

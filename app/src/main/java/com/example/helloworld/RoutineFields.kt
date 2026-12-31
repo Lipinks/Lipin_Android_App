@@ -32,47 +32,45 @@ object MultiChoice {
 }
 
 /**
- * Every value the app fills in, the sheet column it lives in, and that column's heading
- * in row 1. Before reading or writing, the app checks that each heading matches, so it
- * never writes into a tab whose columns are laid out differently (like "DR 2025").
+ * Every value the app fills in, and its column's heading in row 1. Which column that is depends on
+ * the year's tab: see [DayLayout]. Before reading or writing, the app checks that each heading is
+ * where it expects it, so it never writes into a tab whose columns are laid out differently (like
+ * "DR 2025").
  *
- * The columns are the 2026 tab's; later years differ, see [DayLayout]. Its columns M, Q, T, U and
- * AA hold formulas and are deliberately not listed here. LNS days are the TRUE days of column AD
- * ("LNS"). Column AE ("Top Apps") is filled in by [ScreenTimeWorker], not in the form.
+ * The columns that hold formulas (Lunch Hrs, Snack Hrs, Hrs worked, Actual W.Hrs, Sleep Hrs) are
+ * deliberately not listed. LNS days are the TRUE days of the "LNS" column. "Top Apps" is filled
+ * in by [ScreenTimeWorker], not in the form.
  */
 enum class RoutineField(
     val label: String,
-    val column: String,
     val header: String,
     val kind: FieldKind,
 ) {
-    WAKE_UP("Wake up", "D", "Wake Up", FieldKind.TIME),
-    CYCLING("Cycling", "E", "🚲", FieldKind.CHECK),
-    BOOK("Book read", "G", "Book", FieldKind.CHECK),
+    WAKE_UP("Wake up", "Wake Up", FieldKind.TIME),
 
-    /** From 2027: one column in place of 🚲, 🚲 km and Book. See [DayLayout]. */
-    HOBBIES("Hobbies", "E", "Hobbies", FieldKind.MULTI_CHOICE),
-    OFFICE_IN("Office in", "I", "Office in", FieldKind.TIME),
-    TRANSPORT_TO_OFFICE("Transport", "J", "Transport", FieldKind.CHOICE),
-    LUNCH_FROM("Lunch from", "K", "Lunch from", FieldKind.TIME),
-    LUNCH_TO("Lunch to", "L", "Lunch to", FieldKind.TIME),
-    GAME("Game", "N", "Game", FieldKind.MULTI_CHOICE),
-    SNACKS_FROM("Snacks from", "O", "Snacks from", FieldKind.TIME),
-    SNACKS_TO("Snacks to", "P", "Snacks to", FieldKind.TIME),
-    OFFICE_OUT("Office out", "R", "Office out", FieldKind.TIME),
-    TRANSPORT_HOME("Transport", "S", "Transport", FieldKind.CHOICE),
-    SHIRT("Shirt", "W", "Shirt", FieldKind.CHOICE),
-    PANT("Pant", "X", "Pant", FieldKind.CHOICE),
-    T_SHIRT("T-Shirt", "Y", "T-Shirt", FieldKind.CHOICE),
-    SHORTS("Shorts", "Z", "Shorts", FieldKind.CHOICE),
-    SLEEP("Sleep", "H", "Sleep", FieldKind.TIME),
-    REMARKS("Remarks", "AB", "Remarks (if any)", FieldKind.TEXT),
-    MOVIES("Movies / Series", "AC", "Movies\\Series", FieldKind.TEXT),
-    LNS("LNS", "AD", "LNS", FieldKind.CHECK);
+    /** Only in DR 2026, with Book. Later tabs have [HOBBIES]. */
+    CYCLING("Cycling", "🚲", FieldKind.CHECK),
+    BOOK("Book read", "Book", FieldKind.CHECK),
 
-    /** 0-based column number: A = 0, B = 1, ..., AA = 26. Where it is in a given year's tab is [DayLayout]'s to say. */
-    val columnIndex: Int
-        get() = column.fold(0) { acc, letter -> acc * 26 + (letter - 'A' + 1) } - 1
+    /** From 2027: one column in place of 🚲, 🚲 km and Book. */
+    HOBBIES("Hobbies", "Hobbies", FieldKind.MULTI_CHOICE),
+    OFFICE_IN("Office in", "Office in", FieldKind.TIME),
+    TRANSPORT_TO_OFFICE("Transport", "Transport", FieldKind.CHOICE),
+    LUNCH_FROM("Lunch from", "Lunch from", FieldKind.TIME),
+    LUNCH_TO("Lunch to", "Lunch to", FieldKind.TIME),
+    GAME("Game", "Game", FieldKind.MULTI_CHOICE),
+    SNACKS_FROM("Snacks from", "Snacks from", FieldKind.TIME),
+    SNACKS_TO("Snacks to", "Snacks to", FieldKind.TIME),
+    OFFICE_OUT("Office out", "Office out", FieldKind.TIME),
+    TRANSPORT_HOME("Transport", "Transport", FieldKind.CHOICE),
+    SHIRT("Shirt", "Shirt", FieldKind.CHOICE),
+    PANT("Pant", "Pant", FieldKind.CHOICE),
+    T_SHIRT("T-Shirt", "T-Shirt", FieldKind.CHOICE),
+    SHORTS("Shorts", "Shorts", FieldKind.CHOICE),
+    SLEEP("Sleep", "Sleep", FieldKind.TIME),
+    REMARKS("Remarks", "Remarks (if any)", FieldKind.TEXT),
+    MOVIES("Movies / Series", "Movies\\Series", FieldKind.TEXT),
+    LNS("LNS", "LNS", FieldKind.CHECK),
 }
 
 /** The Hobbies column's choices that the app knows by name. */
@@ -85,50 +83,66 @@ object Hobbies {
 }
 
 /**
- * Where each field is in a year's DR tab. The 2026 tab has three columns for hobbies: 🚲 (E),
- * 🚲 km (F) and Book (G). From 2027 one Hobbies column (E) takes their place, so every column
- * after it is two to the left of where [RoutineField.column] says.
+ * Where each field is in a year's DR tab: the column of each, and of Top Apps, which only
+ * [ScreenTimeWorker] writes. A field the tab has no column for isn't in it.
  */
-class DayLayout private constructor(
-    /** One Hobbies column instead of 🚲, 🚲 km and Book. */
-    val hasHobbies: Boolean,
-) {
+class DayLayout private constructor(private val columns: Map<RoutineField, String>, val topAppsColumn: String) {
     /** The fields the tab has a column for. */
-    val fields: List<RoutineField> = RoutineField.entries.filter { field ->
-        if (hasHobbies) field != RoutineField.CYCLING && field != RoutineField.BOOK else field != RoutineField.HOBBIES
-    }
+    val fields: List<RoutineField> = RoutineField.entries.filter { it in columns }
 
-    fun has(field: RoutineField): Boolean = field in fields
+    /** One Hobbies column instead of 🚲, 🚲 km and Book. */
+    val hasHobbies: Boolean = RoutineField.HOBBIES in columns
 
-    /** 0-based column number of [field] in this tab. */
-    fun columnIndex(field: RoutineField): Int = shifted(field.columnIndex, isHobbies = field == RoutineField.HOBBIES)
+    fun has(field: RoutineField): Boolean = field in columns
 
     /** The column's letters, for example "AB". */
-    fun column(field: RoutineField): String = OutfitTracker.columnLetter(columnIndex(field))
+    fun column(field: RoutineField): String = columns.getValue(field)
+
+    /** 0-based column number: A = 0, B = 1, ..., AA = 26. */
+    fun columnIndex(field: RoutineField): Int = column(field).fold(0) { acc, letter -> acc * 26 + (letter - 'A' + 1) } - 1
 
     /** The right-most column the app reads a day from. */
-    val lastColumn: String = OutfitTracker.columnLetter(fields.maxOf(::columnIndex))
-
-    /** The column that holds each day's top apps. Only [ScreenTimeWorker] writes there. */
-    val topAppsColumn: String = OutfitTracker.columnLetter(shifted(TOP_APPS_2026, isHobbies = false))
-
-    private fun shifted(index2026: Int, isHobbies: Boolean): Int =
-        if (hasHobbies && !isHobbies && index2026 > RoutineField.BOOK.columnIndex) index2026 - COLUMNS_REMOVED else index2026
+    val lastColumn: String = column(fields.maxBy(::columnIndex))
 
     companion object {
-        /** The first year with the Hobbies column. */
+        /** The first year laid out the new way. */
         const val HOBBIES_SINCE = 2027
 
-        /** 🚲 km and Book went; 🚲 became Hobbies. */
-        private const val COLUMNS_REMOVED = 2
+        /**
+         * DR 2026: Date, Day, Programme, Wake Up, 🚲, 🚲 km, Book, Sleep, Office in, Transport, Lunch
+         * from, Lunch to, Lunch Hrs, Game, Snacks from, Snacks to, Snack Hrs, Office out, Transport, Hrs
+         * worked, Actual W.Hrs, Focus Sessions, Shirt, Pant, T-Shirt, Shorts, Sleep Hrs, Remarks,
+         * Movies, LNS, Top Apps.
+         */
+        private val first = DayLayout(
+            mapOf(
+                RoutineField.WAKE_UP to "D", RoutineField.CYCLING to "E", RoutineField.BOOK to "G", RoutineField.SLEEP to "H",
+                RoutineField.OFFICE_IN to "I", RoutineField.TRANSPORT_TO_OFFICE to "J", RoutineField.LUNCH_FROM to "K", RoutineField.LUNCH_TO to "L",
+                RoutineField.GAME to "N", RoutineField.SNACKS_FROM to "O", RoutineField.SNACKS_TO to "P", RoutineField.OFFICE_OUT to "R",
+                RoutineField.TRANSPORT_HOME to "S", RoutineField.SHIRT to "W", RoutineField.PANT to "X", RoutineField.T_SHIRT to "Y",
+                RoutineField.SHORTS to "Z", RoutineField.REMARKS to "AB", RoutineField.MOVIES to "AC", RoutineField.LNS to "AD",
+            ),
+            topAppsColumn = "AE",
+        )
 
-        /** Column AE. */
-        private const val TOP_APPS_2026 = 30
+        /**
+         * DR 2027 and later, without Programme and Focus Sessions, with Sleep moved beside its hours and
+         * one Hobbies column: Date, Day, Wake Up, Office in, Transport, Lunch from, Lunch to, Lunch
+         * Hrs, Game, Snacks from, Snacks to, Snack Hrs, Office out, Transport, Hrs worked, Actual W.Hrs,
+         * Sleep, Sleep Hrs, Hobbies, Shirt, Pant, T-Shirt, Shorts, Remarks, Movies, LNS, Top Apps.
+         */
+        private val since2027 = DayLayout(
+            mapOf(
+                RoutineField.WAKE_UP to "C", RoutineField.OFFICE_IN to "D", RoutineField.TRANSPORT_TO_OFFICE to "E",
+                RoutineField.LUNCH_FROM to "F", RoutineField.LUNCH_TO to "G", RoutineField.GAME to "I", RoutineField.SNACKS_FROM to "J",
+                RoutineField.SNACKS_TO to "K", RoutineField.OFFICE_OUT to "M", RoutineField.TRANSPORT_HOME to "N", RoutineField.SLEEP to "Q",
+                RoutineField.HOBBIES to "S", RoutineField.SHIRT to "T", RoutineField.PANT to "U", RoutineField.T_SHIRT to "V",
+                RoutineField.SHORTS to "W", RoutineField.REMARKS to "X", RoutineField.MOVIES to "Y", RoutineField.LNS to "Z",
+            ),
+            topAppsColumn = "AA",
+        )
 
-        private val first = DayLayout(hasHobbies = false)
-        private val withHobbies = DayLayout(hasHobbies = true)
-
-        fun of(year: Int): DayLayout = if (year >= HOBBIES_SINCE) withHobbies else first
+        fun of(year: Int): DayLayout = if (year >= HOBBIES_SINCE) since2027 else first
     }
 }
 

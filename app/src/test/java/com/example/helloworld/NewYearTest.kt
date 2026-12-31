@@ -13,7 +13,7 @@ import java.time.temporal.ChronoUnit
 
 /**
  * Each year has its own tabs ("DR 2026", "DR 2027" …): a day is read from and written to its
- * year's, in that year's columns. From 2027 the DR tab has one Hobbies column where 2026 has three.
+ * year's, in that year's columns. From 2027 the DR tab is laid out differently: see [DayLayout].
  */
 class NewYearTest {
     private val dec31 = LocalDate.of(2026, 12, 31)
@@ -81,8 +81,8 @@ class NewYearTest {
         val entries = RoutineRepository(sheet.api).loadEntries(listOf(dec31, jan1))
         assertEquals(setOf(dec31, jan1), entries.keys)
         assertEquals(LocalTime.of(6, 0), entries.getValue(jan1).time(RoutineField.WAKE_UP))
-        // 2026's days end in column AD, 2027's two columns sooner.
-        assertTrue(sheet.asked.toString(), "'DR 2026'!A3:AD3" in sheet.asked && "'DR 2027'!A2:AB2" in sheet.asked)
+        // 2026's days end in column AD, 2027's in Z.
+        assertTrue(sheet.asked.toString(), "'DR 2026'!A3:AD3" in sheet.asked && "'DR 2027'!A2:Z2" in sheet.asked)
     }
 
     /** Early in January, before you've added the new year's tab. */
@@ -104,14 +104,14 @@ class NewYearTest {
         val repository = RoutineRepository(sheet.api)
         repository.save(jan1.plusDays(1), DayEntry().withText(RoutineField.REMARKS, "New year"), listOf(RoutineField.REMARKS))
         repository.save(dec31, DayEntry().withText(RoutineField.REMARKS, "Old year"), listOf(RoutineField.REMARKS))
-        assertEquals(mapOf<String, Any>("'DR 2027'!Z3" to "New year", "'DR 2026'!AB2" to "Old year"), sheet.written)
+        assertEquals(mapOf<String, Any>("'DR 2027'!X3" to "New year", "'DR 2026'!AB2" to "Old year"), sheet.written)
     }
 
     @Test
     fun topAppsGoToEachDaysOwnTab() = runBlocking {
         val sheet = Sheet(mapOf(2026 to mapOf(dec31 to sixAm), 2027 to mapOf(jan1 to sixAm)))
         RoutineRepository(sheet.api).saveTopApps(mapOf(jan1 to "Chrome 5m", dec31 to "Maps 9m"))
-        assertEquals(mapOf<String, Any>("'DR 2026'!AE2" to "Maps 9m", "'DR 2027'!AC2" to "Chrome 5m"), sheet.written)
+        assertEquals(mapOf<String, Any>("'DR 2026'!AE2" to "Maps 9m", "'DR 2027'!AA2" to "Chrome 5m"), sheet.written)
     }
 
     /** 2026 ticks 🚲 and Book in their own columns; 2027 picks them in the one Hobbies column. */
@@ -137,7 +137,7 @@ class NewYearTest {
         // Saved to the Hobbies column; the old tick boxes have no column to go to in 2027.
         val picked = DayEntry().withText(RoutineField.HOBBIES, "Cycling").withCheck(RoutineField.CYCLING, true)
         repository.save(jan1, picked, listOf(RoutineField.HOBBIES, RoutineField.CYCLING))
-        assertEquals(mapOf<String, Any>("'DR 2027'!E2" to "Cycling"), sheet.written)
+        assertEquals(mapOf<String, Any>("'DR 2027'!S2" to "Cycling"), sheet.written)
     }
 
     @Test

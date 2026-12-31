@@ -140,8 +140,9 @@ class MoviesTest {
 
     private fun save(cell: JSONObject, entry: DayEntry, fields: List<RoutineField>): Sent {
         val sent = Sent()
-        val last = RoutineField.entries.maxOf { it.columnIndex }
-        val headings = JSONArray((0..last).map { i -> RoutineField.entries.firstOrNull { it.columnIndex == i }?.header ?: "Date" })
+        val layout = DayLayout.of(2026)
+        val last = layout.fields.maxOf(layout::columnIndex)
+        val headings = JSONArray((0..last).map { i -> layout.fields.firstOrNull { layout.columnIndex(it) == i }?.header ?: "Date" })
         val api = SheetsApi("token", "sheet") { method, url, query, body ->
             when {
                 url.endsWith("values:batchGet") -> JSONObject().put(
@@ -184,7 +185,7 @@ class MoviesTest {
     fun removingEveryMovieEmptiesTheCell() {
         val sent = save(JSONObject().put("formattedValue", "Up"), DayEntry(), listOf(RoutineField.MOVIES, RoutineField.REMARKS))
         assertEquals(2, sent.writes.size)
-        assertEquals("AC", RoutineField.MOVIES.column)
+        assertEquals("AC", DayLayout.of(2026).column(RoutineField.MOVIES))
         assertFalse(sent.writes.first().toString().contains("AA2"))
         assertEquals("{}", sent.moviesCell().toString())
     }
